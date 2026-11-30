@@ -31,6 +31,16 @@ HTTP hostname to the same-origin server. Node forwards only GET and HEAD
 under Debian's `dists/` and `pool/` paths to the fixed HTTPS archive.
 There is no general guest egress relay.
 
+## Kernbox reuse
+
+Kernbox's browser VM manager and desktop view provided the reference for
+Unkernel worker startup, the persistent data disk, shared-memory input and
+cross-origin isolation. KernDesk carries over the DOM-to-evdev key and button
+mapping with its MIT notice. The display now takes VirtIO-GPU scanout frames
+from Unkernel's browser renderer. Kernbox's OIDC addon and per-user storage
+layout informed the Cloudron service and backup design.
+[Kernbox revision reviewed](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0)
+
 ## Browser disks and identity
 
 The storage key combines the distro and a stable identity derived from the

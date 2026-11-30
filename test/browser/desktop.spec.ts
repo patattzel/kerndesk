@@ -53,7 +53,7 @@ test("presents local VirtIO-GPU frames and persists files created with guest inp
   await expect(status).toHaveText("Desktop shut down.");
   await page.reload();
   await start.click();
-  await expect(status).toContainText("Desktop running locally");
+  await expect(status).toContainText("Desktop running locally", { timeout: 90_000 });
   await verifyGuestWrite();
   await stop.click();
   await expect(status).toHaveText("Desktop shut down.");

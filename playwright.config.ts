@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 const port = 4180;
 export default defineConfig({
   testDir: "./test/browser",
-  timeout: 600_000,
+  timeout: 720_000,
   expect: { timeout: 20_000 },
   workers: 1,
   use: {

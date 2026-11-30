@@ -13,8 +13,8 @@ performance remains unmeasured.
 | Xorg and Openbox | Xorg logged `modeset(0): glamor X acceleration enabled on virgl`. The browser displayed the guest's GPU scanout with an XTerm window. GLX reported virgl, OpenGL 2.1 and OpenGL ES 3.0. |
 | WebGPU | `vulkaninfo --summary` returned `deviceName = kwvk (WebGPU)` and `driverInfo = unkernel Vulkan on WebGPU`. The SDK's default canvas probe reset SwiftShader in this runner. KernDesk supplies a WebGPU device to the SDK for this KMS path. |
 | Browser storage | A file created by typing into the guest XTerm was present after clean shutdown, reload and restart with OPFS. Disabling OPFS in Chromium selected IndexedDB and also preserved a guest file across reload. |
-| Wayland | Weston 14.0.2 started with its X11 backend and GL renderer. The guest Wayland client enumerated `wl_compositor`, `wl_output` and `xdg_wm_base`. |
-| Hyprland | Debian trixie-backports offered ARM64 Hyprland 0.55.2. |
+| Wayland | Weston 14.0.2 started with its X11 backend and GL renderer. The guest Wayland client enumerated `wl_compositor`, `wl_output` and `xdg_wm_base`. Direct DRM initially failed on the absent VT, then enabled `Virtual-1` and produced 1024×640 scanout frames with virgl after disabling seatd VT binding. |
+| Hyprland | Debian trixie-backports installed ARM64 Hyprland 0.55.2. The nested launch reached Aquamarine, then exited because Hyprland requested `wl_compositor` v6 and Weston 14 advertised v5. The separate direct DRM launch produced over 600 1024×640 scanout frames during an 18-second probe. |
 | Cloudron | The container built and served HTTP health and byte-range requests with isolation headers. The Node suite exercises the OIDC authorization callback against a mock provider, including nonce, PKCE and signature checks. A real Cloudron installation remains unverified. |
 
 ## Repeat the graphics checks
@@ -49,10 +49,44 @@ WAYLAND_DISPLAY=kerndesk-wayland eglinfo -B -p wayland
 kill "$weston_pid"
 ```
 
-Hyprland requires separate nested and direct DRM tests. For the direct test,
-release Xorg's DRM master before launching the compositor and capture
-Aquamarine's seat, output and GBM logs. The Xorg check alone supplies no
-evidence about this path.
+Direct DRM needs a separate guest boot without Xorg. The Weston probe
+started as guest root and used an embedded seatd with VT binding disabled.
+
+```sh
+export XDG_RUNTIME_DIR="$(mktemp -d)"
+export LIBSEAT_BACKEND=builtin SEATD_VTBOUND=0
+weston --backend=drm --drm-device=card0 --renderer=gl --continue-without-input
+```
+
+The direct probe confirmed EGL 1.5, atomic modesetting and a connected
+VirtIO-GPU output. Weston reported that GBM modifiers were unavailable.
+The direct run used `--continue-without-input` and did not test input.
+
+For native Hyprland, run seatd with `SEATD_VTBOUND=0` and access for the
+guest's `video` group. Use the default `/run/seatd.sock` and create the
+guest user's mode-0700 runtime directory under `/run/user/`. Launch from
+the guest user with `DISPLAY` and `WAYLAND_DISPLAY` unset.
+
+```sh
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+export LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock
+export AQ_DRM_DEVICES=/dev/dri/card0
+printf '%s\n' 'monitor=,preferred,auto,1' > "$XDG_RUNTIME_DIR/hyprland-probe.conf"
+timeout 18 Hyprland --config "$XDG_RUNTIME_DIR/hyprland-probe.conf"
+```
+
+The native smoke test ran until the intentional timeout. Keyboard and mouse
+input, Wayland applications and a full session under Hyprland remain
+separate checks. The default KernDesk desktop is Xorg and Openbox.
+
+## Automated checks
+
+The production build passed the fresh-profile Chromium test in 5.7 minutes
+on this runner. It installed Debian packages, presented the guest XTerm,
+asserted the DRM, EGL and GLX results, rejected a second tab's disk lock, and
+persisted a file entered with guest keyboard input across shutdown and
+reload. All five Node tests passed. The Cloudron image also served health and
+byte-range requests with a read-only container filesystem.
 
 ## Arch Linux ARM and Omarchy
 

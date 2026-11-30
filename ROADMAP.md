@@ -11,12 +11,11 @@
 
 ## Wayland and Hyprland
 
-- Reproduce native DRM compositor startup on a separate guest disk. Capture
-  libseat, udev, GBM and output logs. Verify that input and frame updates work
-  with a Wayland client attached.
-- Test Hyprland's nested Wayland backend first, then its Aquamarine DRM
-  backend. Record EGL and extension requirements against the pinned virgl
-  capabilities. Keep Debian and Xorg as the baseline during experiments.
+- Exercise keyboard and mouse input in the direct DRM compositor session.
+  Verify rendering and input with a Wayland client attached.
+- Develop a repeatable guest session launcher for native Hyprland.
+  Exercise its nested backend against a compositor with `wl_compositor`
+  v6. Keep Debian and Xorg as the baseline during experiments.
 - Run the graphics suite with a hardware browser adapter and with WebGPU
   unavailable. Check current Firefox and Safari when they meet the runtime
   requirements.

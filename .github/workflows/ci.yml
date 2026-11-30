@@ -29,6 +29,8 @@ jobs:
       - run: docker build -t kerndesk:ci .
       - name: Smoke test the Cloudron container
         run: |
-          docker run -d --name kerndesk-ci -e KERNDESK_LOCAL=1 -e HOST=0.0.0.0 -p 127.0.0.1:4190:3000 kerndesk:ci
+          docker run -d --read-only --name kerndesk-ci -e KERNDESK_LOCAL=1 -e HOST=0.0.0.0 -p 127.0.0.1:4190:3000 kerndesk:ci
           trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci' EXIT
           curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:4190/health
+          status=$(curl -fsS -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-31' http://127.0.0.1:4190/distros/debian.erofs)
+          test "$status" = 206
