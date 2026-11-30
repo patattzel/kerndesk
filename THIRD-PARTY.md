@@ -1,0 +1,21 @@
+# Third-party software
+
+KernDesk adapts the DOM-to-Linux keyboard and mouse button mapping from
+[Kernbox](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0)
+(`src/web/desktop-keys.ts`). The Kernbox MIT copyright and permission notice
+are retained in [LICENSE](LICENSE).
+
+The browser bundles [Unkernel 0.3.0-261130-3ef745b](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261130-3ef745b).
+Its JavaScript SDK is MIT. The package also carries the GPL-licensed Linux
+kernel, BusyBox and other components, with their applicable terms listed in the
+[upstream notices](docs/unkernel-third-party.md). The exact corresponding source
+and build recipes are in the [Unkernel revision](https://github.com/pithings/unkernel/tree/3ef745b6d1bbe3c0af1f96cb0ed5591bf7ea2d56).
+Package license texts ship with the npm dependency.
+
+The Debian 13 ARM64 EROFS image comes from the same Unkernel release. Its
+recipe is under `guest/distro/debian/` in that revision. Individual binary
+packages retain their licenses under `/usr/share/doc/<package>/copyright`;
+their corresponding source packages are available from the Debian archive.
+APT validates signed repository metadata and downloads desktop packages in
+the guest at first boot. Review the applicable redistribution obligations and
+make the exact corresponding sources available before publishing an image.

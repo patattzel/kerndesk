@@ -1,0 +1,26 @@
+{
+  "id": "org.kerndesk.cloudronapp",
+  "title": "KernDesk",
+  "author": "KernDesk Contributors",
+  "tagline": "A persistent Linux desktop running in your browser",
+  "description": "file://DESCRIPTION.md",
+  "version": "0.1.0",
+  "healthCheckPath": "/health",
+  "httpPort": 3000,
+  "manifestVersion": 2,
+  "memoryLimit": 536870912,
+  "minBoxVersion": "10.0.0",
+  "icon": "logo.png",
+  "addons": {
+    "localstorage": {},
+    "oidc": {
+      "loginRedirectUri": "/auth/callback",
+      "logoutRedirectUri": "/"
+    }
+  },
+  "tags": ["linux", "desktop", "wasm"],
+  "website": "https://github.com/patattzel/kerndesk",
+  "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+  "contactEmail": "patattzel@users.noreply.github.com",
+  "postInstallMessage": "file://POSTINSTALL.md"
+}

@@ -1,0 +1,9 @@
+.git
+.github
+data
+dist
+node_modules
+public/distros
+test
+test-results
+playwright-report

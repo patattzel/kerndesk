@@ -1,0 +1,141 @@
+import { createHash, hkdfSync } from "node:crypto";
+import { Router } from "express";
+import type { Request, Response } from "express";
+import { jwtVerify, SignJWT } from "jose";
+import * as oidc from "openid-client";
+
+export type Session = { storageId: string; name: string; sso: boolean };
+export const localSession: Session = { storageId: "local", name: "Local profile", sso: false };
+
+export type AuthConfig = { origin: URL; issuer: URL; clientId: string; secret: string };
+
+export function cloudronConfig(env: NodeJS.ProcessEnv): AuthConfig | null {
+  const { CLOUDRON_APP_ORIGIN: origin, CLOUDRON_OIDC_ISSUER: issuer,
+    CLOUDRON_OIDC_CLIENT_ID: clientId, CLOUDRON_OIDC_CLIENT_SECRET: secret } = env;
+  if (!origin && !issuer && !clientId && !secret) return null;
+  if (!origin || !issuer || !clientId || !secret) throw new Error("Cloudron OIDC configuration is incomplete.");
+  const app = new URL(origin);
+  const provider = new URL(issuer);
+  if (app.protocol !== "https:" || provider.protocol !== "https:" || app.href !== app.origin + "/") {
+    throw new Error("Cloudron OIDC requires an HTTPS app origin and issuer.");
+  }
+  return { origin: app, issuer: provider, clientId, secret };
+}
+
+const transactionCookie = "__Host-kerndesk-oidc";
+const sessionCookie = "__Host-kerndesk-session";
+const cookieOptions = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const;
+
+function cookie(req: Request, name: string): string | undefined {
+  return req.headers.cookie?.split(/;\s*/).find(field => field.startsWith(name + "="))?.slice(name.length + 1);
+}
+
+export function createAuth(config: AuthConfig | null, localMode: boolean) {
+  const router = Router();
+  if (!config && !localMode) throw new Error("Configure Cloudron OIDC or explicitly enable KERNDESK_LOCAL=1.");
+  if (!config) {
+    router.get("/api/session", (_req, res) => {
+      res.set("Cache-Control", "no-store").json(localSession);
+    });
+    return { router, readSession: async () => localSession };
+  }
+
+  const { origin, issuer, clientId, secret } = config;
+  const key = new Uint8Array(hkdfSync("sha256", secret, origin.origin, "kerndesk-cookie-v1", 32));
+  const redirectUri = new URL("/auth/callback", origin);
+  let discovering: Promise<oidc.Configuration> | undefined;
+  const discover = () => discovering ??= oidc.discovery(issuer, clientId, secret, undefined, {
+    execute: [oidc.enableNonRepudiationChecks],
+  }).then(configuration => {
+    configuration.timeout = 15;
+    return configuration;
+  }).catch(error => {
+    discovering = undefined;
+    throw error;
+  });
+
+  function sign(audience: string, fields: Record<string, string>, expiresIn: string) {
+    return new SignJWT(fields).setProtectedHeader({ alg: "HS256" }).setIssuer(origin.origin)
+      .setAudience(audience).setIssuedAt().setExpirationTime(expiresIn).sign(key);
+  }
+
+  async function verify(req: Request, audience: string, name: string) {
+    const value = cookie(req, name);
+    if (!value) return null;
+    try {
+      const { payload } = await jwtVerify(value, key, { algorithms: ["HS256"], issuer: origin.origin, audience });
+      return payload;
+    } catch {
+      return null;
+    }
+  }
+
+  async function readSession(req: Request): Promise<Session | null> {
+    const payload = await verify(req, "session", sessionCookie);
+    if (typeof payload?.storageId !== "string" || typeof payload?.name !== "string") return null;
+    return { storageId: payload.storageId, name: payload.name, sso: true };
+  }
+
+  router.get("/api/session", async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const session = await readSession(req);
+    if (!session) return res.sendStatus(401);
+    return res.json(session);
+  });
+
+  router.use("/auth", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    res.set("Referrer-Policy", "no-referrer");
+    next();
+  });
+
+  router.get("/auth/login", async (_req, res) => {
+    const configuration = await discover();
+    const verifier = oidc.randomPKCECodeVerifier();
+    const state = oidc.randomState();
+    const nonce = oidc.randomNonce();
+    const location = oidc.buildAuthorizationUrl(configuration, {
+      redirect_uri: redirectUri.href,
+      scope: "openid profile",
+      code_challenge: await oidc.calculatePKCECodeChallenge(verifier),
+      code_challenge_method: "S256",
+      state,
+      nonce,
+    });
+    res.cookie(transactionCookie, await sign("login", { verifier, state, nonce }, "10m"),
+      { ...cookieOptions, maxAge: 600_000 });
+    res.redirect(location.href);
+  });
+
+  router.get("/auth/callback", async (req: Request, res: Response) => {
+    const login = await verify(req, "login", transactionCookie);
+    res.clearCookie(transactionCookie, cookieOptions);
+    if (typeof login?.verifier !== "string" || typeof login.state !== "string" || typeof login.nonce !== "string") {
+      return res.status(400).send("The sign-in request expired. Return to KernDesk and try again.");
+    }
+    try {
+      const callback = new URL(redirectUri);
+      callback.search = new URL(req.originalUrl, origin).search;
+      const tokens = await oidc.authorizationCodeGrant(await discover(), callback, {
+        pkceCodeVerifier: login.verifier, expectedState: login.state, expectedNonce: login.nonce, idTokenExpected: true,
+      });
+      const claims = tokens.claims();
+      if (!claims?.sub) return res.sendStatus(401);
+      const storageId = createHash("sha256").update(JSON.stringify([claims.iss, claims.sub])).digest("hex");
+      const label = [claims.preferred_username, claims.name].find(value => typeof value === "string" && value.trim());
+      const name = typeof label === "string" ? label.slice(0, 100) : "Cloudron user";
+      res.cookie(sessionCookie, await sign("session", { storageId, name }, "8h"),
+        { ...cookieOptions, maxAge: 28_800_000 });
+      return res.redirect("/");
+    } catch {
+      return res.status(401).send("Cloudron sign-in could not be verified.");
+    }
+  });
+
+  router.post("/auth/logout", (req, res) => {
+    if (req.headers.origin !== origin.origin) return res.sendStatus(403);
+    res.clearCookie(sessionCookie, cookieOptions).redirect(303, "/");
+  });
+
+  return { router, readSession };
+}
