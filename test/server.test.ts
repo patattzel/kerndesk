@@ -58,6 +58,7 @@ test("app serves isolated health and range assets and gates protected routes wit
         assert.equal(image.status, config ? 401 : 206);
         if (!config) {
           assert.equal(image.headers.get("content-range"), "bytes 2-4/10");
+          assert.match(image.headers.get("cache-control") ?? "", /^private/);
           assert.equal(await image.text(), "234");
           assert.equal((await profile.json()).storageId, "local");
         } else {
@@ -74,5 +75,99 @@ test("app serves isolated health and range assets and gates protected routes wit
     }
   } finally {
     await rm(webRoot, { recursive: true, force: true });
+  }
+});
+
+test("OIDC callback verifies state, PKCE, nonce and the provider's signed token", async context => {
+  const { createHash } = await import("node:crypto");
+  const { generateKeyPair, exportJWK, SignJWT } = await import("jose");
+  const { privateKey, publicKey } = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(publicKey), kid: "test-key", alg: "RS256", use: "sig" };
+  const provider = cloudron.CLOUDRON_OIDC_ISSUER;
+  const clientId = cloudron.CLOUDRON_OIDC_CLIENT_ID;
+  const realFetch = globalThis.fetch;
+  let nonce: string | null;
+  let challenge: string | null;
+  let tokenCalls = 0;
+
+  context.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.origin !== new URL(provider).origin) return realFetch(input, init);
+    switch (url.pathname) {
+      case "/openid/.well-known/openid-configuration":
+        return Response.json({
+          issuer: provider, authorization_endpoint: provider + "/authorize", token_endpoint: provider + "/token",
+          jwks_uri: provider + "/jwks", response_types_supported: ["code"], subject_types_supported: ["public"],
+          id_token_signing_alg_values_supported: ["RS256"],
+        });
+      case "/openid/jwks":
+        return Response.json({ keys: [jwk] });
+      case "/openid/token": {
+        tokenCalls++;
+        assert(init?.body instanceof URLSearchParams);
+        const verifier = init.body.get("code_verifier");
+        assert(verifier);
+        assert.equal(createHash("sha256").update(verifier).digest("base64url"), challenge);
+        assert.equal(init.body.get("redirect_uri"), cloudron.CLOUDRON_APP_ORIGIN + "/auth/callback");
+        const code = init.body.get("code");
+        const jwt = await new SignJWT({
+          nonce: code === "wrong-nonce" ? "incorrect" : nonce,
+          preferred_username: "desk-user",
+        }).setProtectedHeader({ alg: "RS256", kid: "test-key" }).setIssuer(provider)
+          .setAudience(clientId).setSubject("stable-subject").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+        const [header, payload, signature] = jwt.split(".");
+        const invalid = `${header}.${payload}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`;
+        return Response.json({
+          id_token: code === "bad-signature" ? invalid : jwt, access_token: "provider-access", token_type: "Bearer",
+        });
+      }
+      default:
+        throw new Error(`Unexpected OIDC URL: ${url.href}`);
+    }
+  });
+
+  const server = createApp({ webRoot: ".", config: cloudronConfig(cloudron), localMode: false }).listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const get = (path: string, cookie?: string) => fetch(`http://127.0.0.1:${address.port}${path}`, {
+      redirect: "manual", headers: cookie ? { Cookie: cookie } : {},
+    });
+    async function login() {
+      const response = await get("/auth/login");
+      assert.equal(response.status, 302);
+      const destination = new URL(response.headers.get("location")!);
+      assert.equal(destination.origin, new URL(provider).origin);
+      assert.equal(destination.searchParams.get("code_challenge_method"), "S256");
+      nonce = destination.searchParams.get("nonce");
+      challenge = destination.searchParams.get("code_challenge");
+      const state = destination.searchParams.get("state");
+      assert(nonce && challenge && state);
+      const header = response.headers.get("set-cookie")!;
+      assert.match(header, /HttpOnly; Secure; SameSite=Lax/);
+      return { cookie: header.split(";")[0], state };
+    }
+    let auth = await login();
+    assert.equal((await get("/auth/callback?code=valid&state=wrong", auth.cookie)).status, 401);
+    assert.equal(tokenCalls, 0);
+    for (const code of ["wrong-nonce", "bad-signature"]) {
+      auth = await login();
+      const denied = await get(`/auth/callback?code=${code}&state=${auth.state}`, auth.cookie);
+      assert.equal(denied.status, 401, code);
+      assert(!denied.headers.getSetCookie().some(value => value.startsWith("__Host-kerndesk-session=")));
+    }
+    auth = await login();
+    const result = await get(`/auth/callback?code=valid&state=${auth.state}`, auth.cookie);
+    assert.equal(result.status, 302);
+    const session = result.headers.getSetCookie().find(value => value.startsWith("__Host-kerndesk-session="));
+    assert(session);
+    const user = await get("/api/session", session.split(";")[0]).then(response => response.json());
+    assert.deepEqual(user, {
+      name: "desk-user", sso: true,
+      storageId: createHash("sha256").update(JSON.stringify([provider, "stable-subject"])).digest("hex"),
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });

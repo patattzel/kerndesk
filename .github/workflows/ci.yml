@@ -1,0 +1,34 @@
+name: KernDesk CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run fetch:distro
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-evidence
+          path: test-results/
+          if-no-files-found: ignore
+      - run: docker build -t kerndesk:ci .
+      - name: Smoke test the Cloudron container
+        run: |
+          docker run -d --name kerndesk-ci -e KERNDESK_LOCAL=1 -e HOST=0.0.0.0 -p 127.0.0.1:4190:3000 kerndesk:ci
+          trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci' EXIT
+          curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:4190/health
