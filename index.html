@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#121b20">
+  <title>KernDesk</title>
+</head>
+<body>
+  <header>
+    <div class="brand"><span class="mark" aria-hidden="true">K</span><h1>KernDesk</h1></div>
+    <p id="profile"></p>
+    <a id="sign-in" href="/auth/login" hidden>Sign in</a>
+    <form id="sign-out" action="/auth/logout" method="post" hidden><button>Sign out</button></form>
+  </header>
+  <main>
+    <div class="toolbar">
+      <button id="start" disabled>Start desktop</button>
+      <button id="stop" disabled>Shut down</button>
+      <button id="probe" disabled>Check graphics</button>
+      <button id="terminal-toggle" aria-expanded="false" aria-controls="terminal-panel">Terminal</button>
+    </div>
+    <p id="status" role="status">Checking session…</p>
+    <section id="display" aria-label="Linux display">
+      <p id="display-message">Debian ARM64 · Xorg and Openbox</p>
+      <canvas id="canvas" width="1024" height="640" tabindex="0" aria-label="Linux desktop. Press Control and Escape to leave the display." hidden></canvas>
+    </section>
+    <section id="terminal-panel" aria-label="Guest terminal and startup log" hidden>
+      <div id="terminal"></div>
+    </section>
+  </main>
+  <script type="module" src="/src/web/main.ts"></script>
+</body>
+</html>

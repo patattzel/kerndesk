@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["node"],
+    "rootDir": "src/server",
+    "outDir": "dist/server",
+    "noEmit": false
+  },
+  "include": ["src/server/**/*.ts"]
+}

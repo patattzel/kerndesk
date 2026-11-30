@@ -1,0 +1,44 @@
+{
+  "name": "kerndesk",
+  "version": "0.1.0",
+  "description": "Persistent browser-native Linux desktops powered by Unkernel",
+  "scripts": {
+    "test": "node --import tsx --test test/*.test.ts",
+    "dev": "vite --host 127.0.0.1",
+    "fetch:distro": "node scripts/fetch-distro.mjs",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:browser": "playwright test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patattzel/kerndesk.git"
+  },
+  "license": "MIT",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/patattzel/kerndesk/issues"
+  },
+  "homepage": "https://github.com/patattzel/kerndesk#readme",
+  "engines": {
+    "node": ">=24"
+  },
+  "private": true,
+  "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "express": "5.3.0",
+    "jose": "6.2.19",
+    "openid-client": "6.9.1",
+    "unkernel": "0.3.0-261130-3ef745b"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.4",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.0"
+  }
+}
