@@ -23,7 +23,11 @@ export function createApp({ webRoot, config, localMode }: {
   app.get("/health", (_req, res) => res.json({ ok: true }));
   app.use(auth.router);
   app.use("/packages/debian", requireSession, mirror);
-  app.use("/distros", requireSession, express.static(webRoot + "/distros", { fallthrough: false, maxAge: 86_400_000 }));
+  app.use("/distros", requireSession, express.static(webRoot + "/distros", {
+    fallthrough: false,
+    cacheControl: false,
+    setHeaders: res => res.setHeader("Cache-Control", "private, max-age=86400"),
+  }));
   // Serve the Vite build only. The compiled Node server lives beside it.
   app.use("/assets", express.static(webRoot + "/assets", { fallthrough: false, maxAge: "1y", immutable: true }));
   app.get("/", (_req, res) => res.set("Cache-Control", "no-store").sendFile(webRoot + "/index.html"));

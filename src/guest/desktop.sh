@@ -4,7 +4,11 @@ set -eu
 # Route package requests via the browser's same-origin package endpoint.
 # Keep the upstream sources unchanged.
 install_packages() {
-    if command -v Xorg >/dev/null &&
+    if [ -n "$(dpkg --audit)" ]; then
+        sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a
+    fi
+    if dpkg-query -W -f='${db:Status-Status}\n' xfonts-base 2>/dev/null | grep -qx installed &&
+        command -v Xorg >/dev/null &&
         command -v openbox >/dev/null &&
         command -v xterm >/dev/null &&
         command -v eglinfo >/dev/null; then
@@ -21,7 +25,7 @@ install_packages() {
     # shellcheck disable=SC2086
     sudo env DEBIAN_FRONTEND=noninteractive apt-get $apt_flags install -y --no-install-recommends \
         xserver-xorg-core xserver-xorg-input-evdev x11-xserver-utils libgl1-mesa-dri \
-        libglx-mesa0 libegl-mesa0 libgles2 mesa-utils openbox xterm fonts-dejavu-core
+        libglx-mesa0 libegl-mesa0 libgles2 mesa-utils openbox xterm fonts-dejavu-core xfonts-base
     sync
 }
 
@@ -32,11 +36,18 @@ fi
 
 [ -c /dev/dri/card0 ] || { echo "Guest DRM device is missing"; exit 1; }
 
-export DISPLAY=:0 XDG_SESSION_TYPE=x11
+export DISPLAY=:0 XDG_SESSION_TYPE=x11 LC_ALL=C.UTF-8
 unset WAYLAND_DISPLAY
 sudo Xorg "$DISPLAY" -config kw-kms.conf -nolisten tcp -noreset > /tmp/kerndesk-xorg.log 2>&1 &
 xorg=$!
-trap 'sudo kill "$xorg" 2>/dev/null || true' EXIT
+wm=
+terminal=
+ready=
+trap 'for process in "$terminal" "$wm"; do
+    [ -z "$process" ] || kill "$process" 2>/dev/null || true
+done
+[ -z "$ready" ] || rm -f "$ready"
+sudo kill "$xorg" 2>/dev/null || true' EXIT
 trap 'exit 0' INT TERM
 for attempt in $(seq 1 120); do
     if xset q >/dev/null 2>&1; then break; fi
@@ -48,7 +59,20 @@ for attempt in $(seq 1 120); do
 done
 
 xsetroot -solid '#19333a'
-xterm -title 'KernDesk Debian' -bg '#111f24' -fg '#e5f4ed' -fa 'DejaVu Sans Mono' -fs 11 \
-    -geometry 75x22+48+48 &
+openbox &
+wm=$!
+ready=$(mktemp)
+xterm -u8 -title 'KernDesk Debian' -bg '#111f24' -fg '#e5f4ed' -fa 'DejaVu Sans Mono' -fs 11 \
+    -geometry 75x22+48+48 -e sh -c 'echo ready > "$1"; exec "${SHELL:-/bin/sh}" -l' _ "$ready" &
+terminal=$!
+for attempt in $(seq 1 80); do
+    if [ -s "$ready" ]; then break; fi
+    if ! kill -0 "$terminal" 2>/dev/null || [ "$attempt" -eq 80 ]; then
+        echo "The guest X terminal did not start"
+        exit 1
+    fi
+    sleep 0.5
+done
+xrefresh
 echo "KernDesk Xorg display is ready"
-openbox
+wait "$wm"

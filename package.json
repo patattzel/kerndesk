@@ -9,7 +9,8 @@
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json",
-    "test:browser": "playwright test"
+    "test:browser": "playwright test",
+    "cloudron:versions": "node scripts/cloudron-versions.mjs"
   },
   "repository": {
     "type": "git",

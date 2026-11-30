@@ -1,6 +1,6 @@
 import type { WorkerKernel } from "unkernel/web";
 import { attachDisplay } from "./display.js";
-import { boot, type Session } from "./guest.js";
+import { boot, debian, type Session } from "./guest.js";
 import { createTerminal } from "./terminal.js";
 import "./styles.css";
 
@@ -43,27 +43,30 @@ async function run(user: Session) {
   active = true;
   start.disabled = true;
   terminal.reset();
+  void navigator.storage?.persist().catch(() => {});
   try {
     const lockManager = navigator.locks;
     if (!lockManager) throw new Error("This browser cannot lock the desktop disk.");
-    await lockManager.request(`kerndesk:${user.storageId}`, { ifAvailable: true }, async lock => {
+    await lockManager.request(`kerndesk:${debian.id}:${user.storageId}`, { ifAvailable: true }, async lock => {
       if (!lock) throw new Error("This desktop is already open in another tab.");
       status.textContent = "Booting Linux in this browser…";
       let diskError = "";
-      const guest = await boot(user, terminal.line, error => {
+      const guest = await boot(debian, user, terminal.line, error => {
         diskError = `Disk write failed: ${String(error)}`;
         report(diskError);
       });
       const current = guest.vm;
       vm = current;
       let detachDisplay: (() => void) | undefined;
+      let readinessTimeout: number | undefined;
       try {
         const disk = current.disks[0];
         if (!disk?.persistent) throw new Error(disk?.notice ?? "The browser could not open a persistent desktop disk.");
         let seenScanout = false;
         let desktopReady = false;
         const revealDesktop = () => {
-          if (!seenScanout || !desktopReady || !canvas.hidden) return;
+          if (!seenScanout || !desktopReady || !canvas.hidden || shuttingDown) return;
+          clearTimeout(readinessTimeout);
           canvas.hidden = false;
           displayMessage.hidden = true;
           status.textContent = diskError || `Desktop running locally · ${guest.backend === "opfs" ? "OPFS" : "IndexedDB"} storage`;
@@ -76,7 +79,7 @@ async function run(user: Session) {
         stop.disabled = false;
         status.textContent = "Preparing the Debian desktop. The first boot installs packages…";
         showTerminal(true);
-        const installer = await current.spawn("sh", ["-c", guest.desktopScript, "kerndesk", "--install"], { pty: false });
+        const installer = await current.spawn("sh", ["-c", debian.desktopScript, "kerndesk", "--install"], { pty: false });
         const [, , result] = await Promise.all([terminal.read(installer.stdout), terminal.read(installer.stderr), installer.ended]);
         if (shuttingDown) {
           await current.exited;
@@ -84,7 +87,11 @@ async function run(user: Session) {
         }
         if (result.type !== "exit" || result.code !== 0) throw new Error("Desktop package installation failed. See the terminal for details.");
 
-        const desktop = await current.spawn("sh", ["-c", guest.desktopScript], { pty: false });
+        status.textContent = "Starting Xorg and waiting for a GPU frame…";
+        const desktop = await current.spawn("sh", ["-c", debian.desktopScript], { pty: false });
+        const readinessFailure = new Promise<never>((_resolve, reject) => {
+          readinessTimeout = window.setTimeout(() => reject(new Error("The desktop did not present a GPU frame. See the terminal for details.")), 60_000);
+        });
         const readDesktop = async () => {
           const decoder = new TextDecoder();
           let output = "";
@@ -103,7 +110,7 @@ async function run(user: Session) {
         });
         const desktopEnd = Promise.all([readDesktop(), terminal.read(desktop.stderr), desktop.ended]);
         try {
-          await Promise.race([current.exited, desktopEnd]);
+          await Promise.race([current.exited, desktopEnd, readinessFailure]);
         } catch (error) {
           if (!shuttingDown) throw error;
         }
@@ -114,6 +121,7 @@ async function run(user: Session) {
           throw new Error("The Linux desktop exited. See the terminal for details.");
         }
       } finally {
+        clearTimeout(readinessTimeout);
         detachDisplay?.();
         if (!shuttingDown) await current.stop();
         else await current.exited;
@@ -156,7 +164,11 @@ async function checkGraphics() {
   probe.disabled = true;
   showTerminal(true);
   const result = await current.exec("sh", ["-c",
-    "uname -m; ls -l /dev/dri; eglinfo -B -p gbm 2>&1; DISPLAY=:0 glxinfo -B; grep 'glamor X acceleration' /var/log/Xorg.0.log"], {
+    `uname -m
+ls /dev/dri
+eglinfo -B -p gbm 2>&1 | grep -E 'GBM platform|EGL vendor string|OpenGL ES profile renderer|eglinfo:' | head -6
+DISPLAY=:0 glxinfo -B | grep -E 'OpenGL renderer string|OpenGL version string'
+grep 'glamor X acceleration' /var/log/Xorg.0.log`], {
     signal: AbortSignal.timeout(25_000),
   });
   terminal.line(result.stdout);
