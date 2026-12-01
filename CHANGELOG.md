@@ -2,6 +2,14 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.1.2] - 2026-12-01
+
+- **Atomic Staged Cloudron Disk Sync & Strict Lease Fencing:** Replaced unguarded disk-image reads and multi-PUT live writes with lease-scoped `GET /api/desktop/disk-image?lease=…` and atomic disk-backed sync transactions (`/api/desktop/sync/begin` → `PUT /sync/:id` → `/commit` under a single per-owner lock + `datasync()`), ensuring Cloudron `backup()` can never observe a torn `ext4` disk. Browser `CloudOverlaySyncer` captures a single-transaction IndexedDB snapshot (briefly quiesced via `fsfreeze` on live Omarchy checkpoints) and uploads only changed 4 KiB blocks via 64-bit FNV-1a delta hashing (0 bytes uploaded when unchanged).
+- **64×64 Dirty-Tile WebSocket Delta Streaming:** Hosted Cloudron mode (`KERNDESK_EXECUTION=cloudron`) hashes 64×64 framebuffer tiles via zero-copy FNV-1a and streams compact `0x03` delta packets whenever <= 60 % of tiles change (falling back to `0x01` keyframes on resize/large updates), paired with an ordered client decode queue + `requestFullFrame` resync, input-driven frame scheduling (no idle `requestFrame()` spinning), and a bounded sequential control queue.
+- **Hardened SSRF-Safe Wisp Relay & Sliding OIDC Sessions:** Added bidirectional TCP/WebSocket backpressure (`sock.pause()`/`resume()`, batched `PACKET_CONTINUE` with `drain`), connected UDP sockets, IPv4/IPv6 documentation + Teredo + outbound SMTP port 25 blocking, and automatic sliding OIDC session renewal (`< 4h` remaining of the `8h` TTL) on `/api/session` and lease heartbeats.
+- **File Uploads & Unified Omarchy UX:** Added Drag & Drop and top-bar **Upload** support (`POST /api/desktop/upload` + browser exec upload, 25 MiB cap → `~/Downloads/<safeName>`), consolidated duplicate docks into one floating Tokyo Night glass dock, added lazy Terminal PTY connection and `beforeunload` protection for active local browser sessions.
+- **Guest & Packaging Optimizations:** Adaptive `1c UP` worker mode on <= 2-core hosts (avoiding SMP spinlock contention) and `2–4c SMP` on >= 4 cores, opt-in WebGPU (`?vk=1`) and Quickshell (`KERNDESK_ENABLE_QUICKSHELL=1`), pre-built GTK icon caches + background `fc-cache` warming, `tmpfs` APT scratch dirs for Debian profiles, slimmer `with-omarchy` Docker image (without unused `debian.erofs`), cgroup memory limit warning, and Cloudron `memoryLimit` raised to 3 GiB.
+
 ## [0.1.1] - 2026-12-01
 
 - **SMP Multi-Core Worker Engine for Cloudron Browser Mode:** Unlocks `worker: true` + `shared: true` + 2–4 SMP vCPUs + 1536 MiB RAM (`[1024, 768]` fallback) on Cloudron via a new HTTP `Range` disk endpoint (`/api/desktop/disk-image`) backed by Unkernel's `HttpDisk` (256 KiB chunks + 4 MiB read-ahead + local IndexedDB CoW overlay) with coalesced dirty-block writeback on periodic sync, manual **Sync**, and clean shutdown — keeping the browser UI thread completely free and eliminating per-write HTTPS stalls.
