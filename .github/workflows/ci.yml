@@ -28,7 +28,7 @@ jobs:
         run: docker build --target omarchy-image --output type=local,dest=public/distros .
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser -- ${{ matrix.profile }}.spec.ts
+      - run: npm run test:browser -- '/${{ matrix.profile }}\.spec\.ts$'
         env:
           KERNDESK_TEST_OMARCHY: ${{ matrix.profile == 'omarchy' && '1' || '' }}
       - if: matrix.profile == 'omarchy'

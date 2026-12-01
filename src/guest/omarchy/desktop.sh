@@ -88,8 +88,23 @@ if [ ! -e "$shell_config" ]; then
     printf '%s\n' '{"version":1,"idle":{"screensaver":0,"lock":0}}' > "$shell_config"
 fi
 
+config=/usr/local/share/kerndesk/omarchy.lua
+if [ "${KERNDESK_HOSTED:-}" = 1 ]; then
+    # Software compositing can delay a key release long enough to trigger
+    # unwanted repeat in Wayland clients.
+    config="$XDG_RUNTIME_DIR/kerndesk-hosted.lua"
+    cat > "$config" <<'LUA'
+dofile("/usr/local/share/kerndesk/omarchy.lua")
+hl.config({
+  input = { repeat_rate = 0 },
+  animations = { enabled = false },
+  decoration = { blur = { enabled = false } },
+})
+LUA
+fi
+
 # Wait for both Wayland and Hyprland's control socket before launching clients.
-start-hyprland -- --config /usr/local/share/kerndesk/omarchy.lua > "$XDG_RUNTIME_DIR/kerndesk-hyprland.log" 2>&1 &
+start-hyprland -- --config "$config" > "$XDG_RUNTIME_DIR/kerndesk-hyprland.log" 2>&1 &
 wm=$!
 for attempt in $(seq 1 100); do
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
@@ -113,17 +128,15 @@ printf '%s\n' "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
 dbus-update-activation-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 
 background="$(readlink -f "$theme_state/background" || true)"
-if [ -f "$background" ] && command -v swaybg >/dev/null; then
+if command -v swaybg >/dev/null; then
     case "$background" in
-        *.webp)
-            png="$XDG_RUNTIME_DIR/kerndesk-background.png"
-            if dwebp -quiet "$background" -o "$png" > "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1; then
-                background="$png"
-            fi
-            ;;
+        *.png|*.jpg|*.jpeg) ;;
+        *) background=/usr/local/share/kerndesk/wallpaper.png ;;
     esac
-    swaybg --image "$background" --mode fill >> "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1 &
-    wallpaper=$!
+    if [ -f "$background" ]; then
+        nice -n 5 swaybg --image "$background" --mode fill > "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1 &
+        wallpaper=$!
+    fi
 fi
 
 ready=$(mktemp)

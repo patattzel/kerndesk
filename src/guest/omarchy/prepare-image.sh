@@ -10,6 +10,9 @@ chmod 644 "$root/var/lib/pacman/local/ALPM_DB_VERSION"
 install -Dm755 "$here/init.sh" "$root/usr/local/sbin/kw-init"
 install -Dm755 "$here/poweroff.sh" "$root/usr/local/sbin/poweroff"
 install -Dm644 "$here/session.lua" "$root/usr/local/share/kerndesk/omarchy.lua"
+# Decode the default theme on the build host and keep its aspect ratio.
+dwebp -quiet "$root/usr/share/omarchy/themes/tokyo-night/backgrounds/0-liftoff.webp" \
+    -resize 0 800 -o "$root/usr/local/share/kerndesk/wallpaper.png"
 install -dm755 "$root/dev" "$root/proc" "$root/sys" "$root/run" "$root/tmp" "$root/data" "$root/home/user"
 
 # Arch's post-transaction sysusers hook normally runs inside the target.

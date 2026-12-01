@@ -1,6 +1,6 @@
 FROM debian:trixie-slim AS omarchy-builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl desktop-file-utils erofs-utils fakeroot gnupg libglib2.0-bin pacman-package-manager shared-mime-info systemd xz-utils zstd \
+    ca-certificates curl desktop-file-utils erofs-utils fakeroot gnupg libglib2.0-bin pacman-package-manager shared-mime-info systemd webp xz-utils zstd \
     && rm -r /var/lib/apt/lists
 WORKDIR /build
 COPY scripts/build-omarchy.sh scripts/omarchy-packages.lock scripts/omarchy-disabled-build-hooks.txt ./scripts/

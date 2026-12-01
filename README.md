@@ -46,7 +46,7 @@ KERNDESK_LOCAL=1 npm start
 
 On Debian 13 or compatible Linux, install `curl`, `desktop-file-utils`,
 `erofs-utils` (1.8.6+), `fakeroot`, `gnupg`, `libglib2.0-bin`,
-`pacman-package-manager`, `shared-mime-info`, `systemd`, `xz-utils` and
+`pacman-package-manager`, `shared-mime-info`, `systemd`, `webp`, `xz-utils` and
 `zstd`, then run `npm run build:omarchy`.
 
 The expanded image includes the official Omarchy packages, Tokyo Night,

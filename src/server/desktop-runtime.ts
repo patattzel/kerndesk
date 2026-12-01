@@ -50,7 +50,7 @@ export class HostedDesktop {
     if (this.stopping) return;
 
     // Node provides 2D VirtIO-KMS. Mesa renders on the Cloudron CPU.
-    const desktop = await vm.spawn("sh", ["-c", "export LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1\n" + script], {
+    const desktop = await vm.spawn("sh", ["-c", "export KERNDESK_HOSTED=1 LIBGL_ALWAYS_SOFTWARE=1 AQ_NO_MODIFIERS=1\n" + script], {
       pty: false,
     });
     let detail = "";

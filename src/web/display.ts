@@ -63,7 +63,8 @@ export function attachInput(canvas: HTMLCanvasElement, input?: DesktopInput) {
     canvas.addEventListener(type, event => {
       if (event.ctrlKey && event.code === "Escape") {
         event.preventDefault();
-        document.querySelector<HTMLButtonElement>("#terminal-toggle")?.focus();
+        const terminal = document.querySelector<HTMLButtonElement>("#terminal-toggle");
+      (terminal?.hidden ? document.querySelector<HTMLButtonElement>("#stop") : terminal)?.focus();
         return;
       }
       const key = domCodeToLinuxKey(event.code);
