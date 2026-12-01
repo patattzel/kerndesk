@@ -31,11 +31,17 @@ jobs:
       - run: npm run test:browser -- ${{ matrix.profile }}.spec.ts
         env:
           KERNDESK_TEST_OMARCHY: ${{ matrix.profile == 'omarchy' && '1' || '' }}
+      - if: matrix.profile == 'omarchy'
+        run: npm run test:browser -- managed-omarchy.spec.ts --output managed-test-results
+        env:
+          KERNDESK_TEST_OMARCHY: "1"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: browser-evidence-${{ matrix.profile }}
-          path: test-results/
+          path: |
+            test-results/
+            managed-test-results/
           if-no-files-found: ignore
       - if: matrix.profile == 'desktop'
         run: docker build -t kerndesk:ci .

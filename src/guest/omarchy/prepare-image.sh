@@ -24,6 +24,8 @@ m user render
 SYSUSERS
 systemd-sysusers --root="$root"
 glib-compile-schemas "$root/usr/share/glib-2.0/schemas"
+update-desktop-database -q "$root/usr/share/applications"
+XDG_DATA_DIRS="$root/usr/share" update-mime-database "$root/usr/share/mime"
 install -dm750 "$root/etc/sudoers.d"
 printf 'user ALL=(ALL:ALL) NOPASSWD: ALL\n' > "$root/etc/sudoers.d/kerndesk"
 chmod 440 "$root/etc/sudoers.d/kerndesk"

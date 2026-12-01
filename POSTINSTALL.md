@@ -1,1 +1,4 @@
-Sign in with your Cloudron account and select **Start desktop**. Initial setup downloads the guest desktop packages and stores them in your browser profile. Use **Shut down** before closing the tab to flush guest writes. Browser disks are outside the scope of Cloudron backups.
+Sign in with your Cloudron account and select **Start desktop**. Your Omarchy
+disk is stored and backed up on Cloudron. Select **Shut down** before closing
+the tab. The administrator can switch where Omarchy runs with the
+`KERNDESK_EXECUTION` environment variable.

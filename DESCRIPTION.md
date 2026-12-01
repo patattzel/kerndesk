@@ -1,1 +1,3 @@
-KernDesk runs a Debian ARM64 desktop in a WebAssembly worker in your browser. Its first milestone uses Xorg and Openbox, with Mesa rendering through VirtIO-GPU and WebGL2. Cloudron hosts the application and signs users in. Desktop disks are stored on each user's device.
+KernDesk runs Omarchy as an ARM64 Linux desktop with Unkernel and WebAssembly.
+The administrator can select client-side or Cloudron execution. Cloudron
+provides OIDC sign-in, separate guest disks for each account and backups.

@@ -12,6 +12,7 @@ export default defineConfig({
     configureServer(server) {
       const app = express();
       app.get("/api/session", (_req, res) => res.json({ storageId: "local", name: "Local profile", sso: false }));
+      app.get("/api/runtime", (_req, res) => res.json({ mode: "browser", storage: "local" }));
       app.use("/packages/debian", mirror);
       server.middlewares.use(app);
     },

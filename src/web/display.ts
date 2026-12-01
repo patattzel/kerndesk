@@ -1,11 +1,9 @@
-import type { WorkerKernel } from "unkernel/web";
+import type { Evdev, KernelHandle } from "unkernel/web";
 import { domButtonToLinuxBtn, domCodeToLinuxKey } from "./desktop-keys.js";
 
-export function attachDisplay(vm: WorkerKernel, canvas: HTMLCanvasElement, onScanout: () => void): () => void {
+export function attachDisplay(vm: KernelHandle, canvas: HTMLCanvasElement, onScanout: () => void): () => void {
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Canvas 2D is unavailable.");
-  const events = new AbortController();
-  const options = { signal: events.signal };
   let animation = 0;
   const draw = () => {
     animation = requestAnimationFrame(draw);
@@ -21,7 +19,21 @@ export function attachDisplay(vm: WorkerKernel, canvas: HTMLCanvasElement, onSca
   };
   draw();
 
-  const input = vm.evdev;
+  const detach = attachInput(canvas, vm.evdev);
+  return () => {
+    cancelAnimationFrame(animation);
+    detach();
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+  };
+}
+
+export type DesktopInput = {
+  [K in "moveTo" | "tabletButton" | "tabletWheel" | "key" | "releaseAll"]: (...args: Parameters<Evdev[K]>) => void;
+};
+
+export function attachInput(canvas: HTMLCanvasElement, input?: DesktopInput) {
+  const events = new AbortController();
+  const options = { signal: events.signal };
   const point = (event: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
     input?.moveTo((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
@@ -61,9 +73,7 @@ export function attachDisplay(vm: WorkerKernel, canvas: HTMLCanvasElement, onSca
     }, options);
   }
   return () => {
-    cancelAnimationFrame(animation);
     events.abort();
     input?.releaseAll();
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
   };
 }

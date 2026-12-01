@@ -4,3 +4,4 @@ data/
 public/distros/*
 playwright-report/
 test-results/
+managed-test-results/

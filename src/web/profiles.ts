@@ -6,6 +6,7 @@ export type DesktopProfile = {
   id: string;
   image: string;
   missingImageMessage?: string;
+  legacyImage?: string;
   distribution: string;
   prepareMessage: string;
   packageRoutes: Record<string, string>;
@@ -50,7 +51,8 @@ export const hyprland: DesktopProfile = {
 
 export const omarchy: DesktopProfile = {
   id: "arch-omarchy",
-  image: "/distros/omarchy-4.5.0-3.erofs",
+  image: "/distros/omarchy-4.5.0-3-desktop.erofs",
+  legacyImage: "/distros/omarchy-4.5.0-3.erofs",
   missingImageMessage: "The Omarchy image is missing. Build or install it using the KernDesk README.",
   distribution: "Arch Linux ARM",
   name: "Omarchy 4.5 · experimental",

@@ -1,6 +1,6 @@
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
-import type { Pty, WorkerKernel } from "unkernel/web";
+import type { Pty, KernelHandle } from "unkernel/web";
 import "@xterm/xterm/css/xterm.css";
 
 export function createTerminal(container: HTMLElement) {
@@ -25,7 +25,7 @@ export function createTerminal(container: HTMLElement) {
     reset: () => term.reset(),
     line: (message: string) => term.writeln(message),
     fit: () => fit.fit(),
-    async connect(vm: WorkerKernel) {
+    async connect(vm: KernelHandle) {
       const pty = await vm.spawn(undefined, undefined, { cols: term.cols, rows: term.rows });
       shell = pty;
       try {

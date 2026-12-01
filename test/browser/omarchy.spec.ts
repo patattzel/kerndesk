@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 test("boots the official Omarchy packages into a persistent Wayland desktop", async ({ page, request }, info) => {
-  const image = await request.head("/distros/omarchy-4.5.0-3.erofs");
+  const fullImage = await request.head("/distros/omarchy-4.5.0-3-desktop.erofs");
+  const image = fullImage.ok() ? fullImage : await request.head("/distros/omarchy-4.5.0-3.erofs");
   test.skip(image.status() === 404 && !process.env.KERNDESK_TEST_OMARCHY, "Omarchy image is optional");
   expect(image.ok(), "Build the Omarchy image before running this test").toBe(true);
   await page.goto("/");
@@ -50,6 +51,19 @@ test("boots the official Omarchy packages into a persistent Wayland desktop", as
   await expect(terminal).toContainText("omarchy 4.5.0-3");
   await run("printf 'DISTRO_%s\\n' \"$(. /etc/os-release; echo \"$ID\")\"");
   await expect(terminal).toContainText("DISTRO_archarm");
+  if (fullImage.ok()) {
+    await run("pacman --config /dev/null -Q nautilus omarchy-chromium-bin libreoffice-fresh neovim fuzzel");
+    await expect(terminal).toContainText(/nautilus [0-9]/);
+    await expect(terminal).toContainText(/libreoffice-fresh [0-9]/);
+    await run("XDG_RUNTIME_DIR=/run/user/1000 hyprctl -i 0 layers | grep 'namespace: wallpaper'");
+    await expect(terminal).toContainText(/Layer .*namespace: wallpaper/);
+    await canvas.focus();
+    await page.keyboard.press("Meta+Shift+F");
+    await page.keyboard.press("Control+Escape");
+    await run(`for attempt in $(seq 1 30); do XDG_RUNTIME_DIR=/run/user/$(id -u) hyprctl -i 0 clients | grep -qi org.gnome.nautilus && { printf 'APP_%s\\n' FILES_READY; break; }; sleep .5; done`);
+    await expect(terminal).toContainText("APP_FILES_READY");
+    await run("pkill -x nautilus");
+  }
 
   const bounds = await canvas.boundingBox();
   if (!bounds) throw new Error("The Omarchy display has no bounds");

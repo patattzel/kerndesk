@@ -1,11 +1,8 @@
 # KernDesk
 
-KernDesk is a persistent Linux desktop that runs in the browser. Unkernel runs
-the Linux kernel as WebAssembly in a browser worker and executes ARM64 guest
-applications locally. The default Debian 13 desktop uses Xorg and Openbox.
-The experimental Wayland profiles run Hyprland on Debian or Omarchy on
-Arch Linux ARM. The desktops use Mesa and VirtIO-GPU through the browser's
-WebGL2 renderer.
+KernDesk runs an ARM64 Linux desktop with Unkernel and WebAssembly. A Cloudron
+administrator chooses where Omarchy executes. Both modes use Cloudron OIDC and
+store the entire writable guest disk on Cloudron.
 
 ## Run locally
 
@@ -26,7 +23,7 @@ can take several minutes. **Terminal** opens a guest shell and the startup log.
 outputs and input devices for the selected profile. Click the display to send
 keys to Linux. Press **Ctrl+Esc** to return focus to the browser controls.
 
-Each desktop profile has its own ext4 disk in OPFS or IndexedDB. Its files
+Without a configured server data directory, each local profile has its own ext4 disk in OPFS or IndexedDB. Its files
 are tied to your browser profile, app origin and sign-in identity. Select **Shut down** before closing the tab
 so Linux can flush writes. Use a single tab per desktop. Browser storage
 eviction, site data deletion and changing app origins can make the disk
@@ -47,37 +44,59 @@ npm run build
 KERNDESK_LOCAL=1 npm start
 ```
 
-On Debian 13 or compatible Linux, install `curl`, `erofs-utils` (1.8.6+),
-`fakeroot`, `gnupg`, `libglib2.0-bin`, `pacman-package-manager`, `systemd`,
-`xz-utils` and `zstd`, then run `npm run build:omarchy` to build without Docker.
-The profile starts Omarchy's Hyprland configuration, Quickshell and a Foot
-terminal. It includes Tokyo Night and uses a separate browser disk. The guest
-uses a browser-specific init and session startup. Hardware provisioning,
-systemd user services and online package updates are outside this profile.
-[Quickshell compatibility results](docs/compatibility.md#arch-linux-arm-and-omarchy)
-[Architecture](docs/architecture.md)
+On Debian 13 or compatible Linux, install `curl`, `desktop-file-utils`,
+`erofs-utils` (1.8.6+), `fakeroot`, `gnupg`, `libglib2.0-bin`,
+`pacman-package-manager`, `shared-mime-info`, `systemd`, `xz-utils` and
+`zstd`, then run `npm run build:omarchy`.
+
+The expanded image includes the official Omarchy packages, Tokyo Night,
+File Manager (Nautilus), Omarchy Chromium, LibreOffice, Neovim and its Omarchy
+configuration, Foot and other desktop utilities. The installed app launcher
+opens with **Super+Space**, Files with **Super+Shift+F**, Chromium with
+**Super+Shift+B** and Neovim with **Super+Shift+N**.
+Quickshell's menu and widgets, web access from guest applications, hardware
+provisioning and online package updates remain work in progress.
+[Compatibility](docs/compatibility.md#arch-linux-arm-and-omarchy)
 
 ## Cloudron
 
-The repository includes a Dockerfile and Cloudron manifest for a custom install
-on Cloudron 10 or later. With the Cloudron CLI configured for your instance:
+Build the Omarchy image for a source-based install on Cloudron 10 or later.
+Make this image available to your Cloudron using your usual registry, then
+install it via the Cloudron CLI with this repository's manifest.
 
 ```sh
-cloudron build --set-repository ghcr.io/<owner>/kerndesk
-cloudron install --location kerndesk.example.com
+docker build --target with-omarchy -t ghcr.io/<owner>/kerndesk:<version> .
+cloudron install --location kerndesk.example.com --image ghcr.io/<owner>/kerndesk:<version>
 ```
 
-The container expects the Cloudron OIDC addon. It serves signed Debian
-packages, the guest image and the frontend. Browser disks remain on each
-device. See the architecture for the proposed Cloudron backup flow and the
-release requirements for a Community App listing. [Architecture](docs/architecture.md)
+| Setting | Execution | Storage |
+| --- | --- | --- |
+| `KERNDESK_EXECUTION=browser` (default) | Uses the device that opens KernDesk and its WebGL2 renderer | Cloudron |
+| `KERNDESK_EXECUTION=cloudron` | Runs one isolated Unkernel worker per active user on Cloudron. Mesa uses the Cloudron CPU via 2D VirtIO-KMS | Cloudron |
 
-Build the `with-omarchy` Docker target to bundle the Omarchy guest in a custom
-Cloudron image. The standard Cloudron build includes Debian.
+Switch execution mode after closing the active desktops. The same Cloudron
+account opens the same 4 GiB sparse ext4 guest disk in either mode.
 
 ```sh
-docker build --target with-omarchy -t kerndesk:omarchy .
+cloudron env set --app kerndesk.example.com KERNDESK_EXECUTION=cloudron
 ```
+
+Hosted mode defaults to one concurrent VM. Set `KERNDESK_HOST_SLOTS` to
+allow more and allocate enough app memory for each VM.
+`KERNDESK_HOST_MEMORY_MIB` defaults to 1024. Each account can open one active
+session from one device. A disconnected session is reclaimed after its lease
+expires.
+
+The manifest's backup hook checkpoints managed disks and its restore hook
+restores them. Data from the earlier browser-local prototype stays in that
+browser profile. An automatic import is outside this release.
+[Architecture](docs/architecture.md)
+[Cloudron CLI](https://docs.cloudron.io/packaging/cli/#environment-variables)
+
+For local development with server storage, set
+`KERNDESK_LOCAL=1 KERNDESK_DATA_DIR=./data` and either execution mode when
+starting the production build. Use a single KernDesk process per data
+directory. Local mode is for loopback development.
 
 ## Verify
 
@@ -91,7 +110,7 @@ npm run test:browser
 The Chromium tests boot each desktop from a fresh disk, exercise its GPU
 display and input, and check that guest files survive shutdown and reload.
 Run the Omarchy test with the built image and
-`KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts`.
+`KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts managed-omarchy.spec.ts`.
 
 - [Compatibility results and reproduction](docs/compatibility.md)
 - [Roadmap](ROADMAP.md)

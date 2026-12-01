@@ -1,0 +1,136 @@
+import express, { Router, type Request } from "express";
+import { open } from "node:fs/promises";
+import { promisify } from "node:util";
+import { deflate } from "node:zlib";
+import type { Evdev } from "unkernel/node";
+import type { Session } from "./auth.js";
+import { DesktopError, ManagedDisks, maxTransfer } from "./managed-disks.js";
+
+const compress = promisify(deflate);
+const inputButtons = new Set([272, 273, 274, 275, 276]);
+
+function transfer(req: Request, size: number) {
+  const number = (value: unknown) => typeof value === "string" && /^\d{1,10}$/.test(value) ? Number(value) : -1;
+  const offset = number(req.query.offset);
+  const length = number(req.query.length);
+  if (offset < 0 || offset % 512 || length < 512 || length % 512 || length > maxTransfer || offset + length > size) {
+    throw new DesktopError(416, "Invalid virtual disk transfer.");
+  }
+  return { offset, length };
+}
+
+function applyInput(input: Evdev, body: unknown) {
+  if (!Array.isArray(body) || body.length > 96) throw new DesktopError(400, "Invalid input batch.");
+  const commands: (() => void)[] = [];
+  const fraction = (v: unknown): v is number => typeof v === "number" && v >= 0 && v <= 1;
+  for (const entry of body) {
+    if (!Array.isArray(entry)) throw new DesktopError(400, "Invalid input event.");
+    const [kind, a, b] = entry;
+    if (kind === "move" && fraction(a) && fraction(b)) commands.push(() => input.moveTo(a, b));
+    else if (kind === "key" && Number.isInteger(a) && a >= 1 && a <= 255 && typeof b === "boolean") {
+      commands.push(() => input.key(a, b));
+    } else if (kind === "button" && inputButtons.has(a) && typeof b === "boolean") commands.push(() => input.tabletButton(a, b));
+    else if (kind === "wheel" && (a === -1 || a === 1)) commands.push(() => input.tabletWheel(a));
+    else if (kind === "release" && entry.length === 1) commands.push(() => input.releaseAll());
+    else throw new DesktopError(400, "Invalid input event.");
+  }
+  for (const command of commands) command();
+}
+
+export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) => Promise<Session | null>, origin?: string) {
+  const router = Router();
+  router.use(async (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    const account = await readSession(req);
+    if (!account) return res.sendStatus(401);
+    if (req.method !== "GET" && req.method !== "HEAD" &&
+        req.headers.origin !== (origin ?? `${req.protocol}://${req.headers.host}`)) return res.sendStatus(403);
+    res.locals.account = account.storageId;
+    return next();
+  });
+  const token = (req: Request) => req.get("X-KernDesk-Lease");
+
+  router.post("/session", async (_req, res) => {
+    res.status(201).json(await disks.start(res.locals.account));
+  });
+  router.get("/session", async (req, res) => {
+    res.json(await disks.withLease(res.locals.account, token(req), async lease => ({
+      ready: lease.hosted?.ready ?? true,
+      error: lease.hosted?.error,
+    })));
+  });
+  router.delete("/session", async (req, res) => {
+    res.json({ clean: await disks.stop(res.locals.account, token(req)) });
+  });
+
+  if (disks.options.mode === "browser") {
+    router.get("/disk", async (req, res) => {
+      const payload = await disks.withLease(res.locals.account, token(req), async lease => {
+        const { offset, length } = transfer(req, lease.size);
+        const file = await open(lease.path, "r");
+        try {
+          const bytes = Buffer.alloc(length);
+          let done = 0;
+          while (done < length) {
+            const result = await file.read(bytes, done, length - done, offset + done);
+            if (!result.bytesRead) throw new Error("Short virtual disk read.");
+            done += result.bytesRead;
+          }
+          return bytes;
+        } finally {
+          await file.close();
+        }
+      });
+      res.type("application/octet-stream").send(payload);
+    });
+    router.put("/disk", express.raw({ type: "application/octet-stream", limit: maxTransfer, inflate: false }), async (req, res) => {
+      await disks.withLease(res.locals.account, token(req), async lease => {
+        const { offset, length } = transfer(req, lease.size);
+        if (!Buffer.isBuffer(req.body) || req.body.length !== length) throw new DesktopError(400, "Invalid virtual disk data.");
+        const file = await open(lease.path, "r+");
+        try {
+          let done = 0;
+          while (done < length) {
+            const result = await file.write(req.body, done, length - done, offset + done);
+            if (!result.bytesWritten) throw new Error("Short virtual disk write.");
+            done += result.bytesWritten;
+          }
+        } finally {
+          await file.close();
+        }
+      });
+      res.sendStatus(204);
+    });
+    router.post("/flush", async (req, res) => {
+      await disks.withLease(res.locals.account, token(req), async lease => {
+        const file = await open(lease.path, "r+");
+        try { await file.datasync(); } finally { await file.close(); }
+      });
+      res.sendStatus(204);
+    });
+  } else {
+    router.get("/frame", async (req, res) => {
+      const frame = await disks.withLease(res.locals.account, token(req), async lease => {
+        if (lease.hosted?.error) throw new DesktopError(503, lease.hosted.error);
+        return lease.hosted?.frame();
+      });
+      if (!frame) return res.sendStatus(204);
+      const rgba = Buffer.from(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
+      return res.set({
+        "Content-Encoding": "deflate",
+        "X-KernDesk-Width": String(frame.width),
+        "X-KernDesk-Height": String(frame.height),
+      }).type("application/octet-stream").send(await compress(rgba, { level: 1 }));
+    });
+    router.post("/input", express.json({ limit: "16kb" }), async (req, res) => {
+      await disks.withLease(res.locals.account, token(req), async lease => {
+        const input = lease.hosted?.vm?.evdev;
+        if (!lease.hosted?.ready || !input) throw new DesktopError(409, "The hosted desktop is starting.");
+        applyInput(input, req.body);
+      });
+      res.sendStatus(204);
+    });
+  }
+
+  return router;
+}

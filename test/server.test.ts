@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { createApp } from "../src/server/app.js";
 import { cloudronConfig } from "../src/server/auth.js";
 import { mirrorUrl } from "../src/server/mirror.js";
+import { ManagedDisks } from "../src/server/managed-disks.js";
+import { restoreBackup } from "../src/server/cloudron-backup.js";
 
 test("mirror resolves Debian's encoded package versions", () => {
   assert.equal(mirrorUrl("/pool/main/libx/libfoo_1%2bdeb13u1_arm64.deb")?.href,
@@ -114,7 +116,7 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
           nonce: code === "wrong-nonce" ? "incorrect" : nonce,
           preferred_username: "desk-user",
         }).setProtectedHeader({ alg: "RS256", kid: "test-key" }).setIssuer(provider)
-          .setAudience(clientId).setSubject("stable-subject").setIssuedAt().setExpirationTime("5m").sign(privateKey);
+          .setAudience(clientId).setSubject(code === "other-user" ? "different-subject" : "stable-subject").setIssuedAt().setExpirationTime("5m").sign(privateKey);
         const [header, payload, signature] = jwt.split(".");
         const invalid = `${header}.${payload}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`;
         return Response.json({
@@ -126,7 +128,11 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
     }
   });
 
-  const server = createApp({ webRoot: ".", config: cloudronConfig(cloudron), localMode: false }).listen(0, "127.0.0.1");
+  const root = await mkdtemp(join(tmpdir(), "kerndesk-managed-test-"));
+  const image = join(root, "omarchy.erofs");
+  await writeFile(image, "Test lower image");
+  const managed = new ManagedDisks({ root: join(root, "live"), image, mode: "browser", memoryMiB: 1024, hostSlots: 1 });
+  const server = createApp({ webRoot: ".", config: cloudronConfig(cloudron), localMode: false, disks: managed }).listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
     const address = server.address();
@@ -167,7 +173,55 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
       name: "desk-user", sso: true,
       storageId: createHash("sha256").update(JSON.stringify([provider, "stable-subject"])).digest("hex"),
     });
+    const secondLogin = await login();
+    const secondCallback = await get(`/auth/callback?code=other-user&state=${secondLogin.state}`, secondLogin.cookie);
+    const secondSession = secondCallback.headers.getSetCookie().find(value => value.startsWith("__Host-kerndesk-session="));
+    assert(secondSession);
+    const second = await get("/api/session", secondSession.split(";")[0]).then(response => response.json());
+    assert.notEqual(user.storageId, second.storageId);
+
+    const requests = (cookie?: string) => (path: string, method = "GET", lease?: string, body?: Uint8Array) => {
+      const headers = new Headers({ Origin: cloudron.CLOUDRON_APP_ORIGIN });
+      if (cookie) headers.set("Cookie", cookie);
+      if (lease) headers.set("X-KernDesk-Lease", lease);
+      if (body) headers.set("Content-Type", "application/octet-stream");
+      return fetch(`http://127.0.0.1:${address.port}/api/desktop${path}`, {
+        method, headers, body: body && Uint8Array.from(body),
+      });
+    };
+    const first = requests(session.split(";")[0]);
+    const other = requests(secondSession.split(";")[0]);
+    assert.equal((await requests()("/session", "POST")).status, 401);
+    const opened = await first("/session", "POST");
+    assert.equal(opened.status, 201);
+    const { token, size } = await opened.json() as { token: string; size: number };
+    const tail = `/disk?offset=${size - 512}&length=512`;
+    assert.equal((await first("/session", "POST")).status, 409);
+    assert.equal((await other(tail, "GET", token)).status, 409);
+    const otherOpened = await other("/session", "POST");
+    assert.equal(otherOpened.status, 201);
+    const otherToken = (await otherOpened.json()).token;
+    assert.equal((await first(tail, "GET", otherToken)).status, 409);
+    assert.equal((await first("/disk?offset=1&length=512", "GET", token)).status, 416);
+    assert.equal((await first(tail, "PUT", token, Buffer.from([1]))).status, 400);
+    const bytes = Buffer.alloc(512, 0x52);
+    assert.equal((await first(tail, "PUT", token, bytes)).status, 204);
+    assert.equal((await first("/flush", "POST", token)).status, 204);
+    assert.deepEqual(Buffer.from(await (await first(tail, "GET", token)).arrayBuffer()), bytes);
+    assert.notDeepEqual(Buffer.from(await (await other(tail, "GET", otherToken)).arrayBuffer()), bytes);
+    const backup = join(root, "backup");
+    await managed.backup(backup);
+    assert.equal((await first(tail, "PUT", token, Buffer.alloc(512))).status, 204);
+    assert.equal((await first("/session", "DELETE", token)).status, 200);
+    assert.equal((await other("/session", "DELETE", otherToken)).status, 200);
+    await restoreBackup(join(root, "live"), backup);
+    const restored = (await (await first("/session", "POST")).json()).token;
+    assert.deepEqual(Buffer.from(await (await first(tail, "GET", restored)).arrayBuffer()), bytes);
+    assert.equal((await first(tail, "GET", token)).status, 409);
+    assert.equal((await first("/session", "DELETE", restored)).status, 200);
   } finally {
+    await managed.close();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(root, { recursive: true, force: true });
   }
 });

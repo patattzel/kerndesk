@@ -4,7 +4,7 @@ umask 022
 export LC_ALL=C
 
 project=$(cd "$(dirname "$0")/.." && pwd)
-output=${1:-"$project/public/distros/omarchy-4.5.0-3.erofs"}
+output=${1:-"$project/public/distros/omarchy-4.5.0-3-desktop.erofs"}
 cache=${KERNDESK_PACKAGE_CACHE:-"${XDG_CACHE_HOME:-$HOME/.cache}/kerndesk/omarchy"}
 mkdir -p "$cache" "$(dirname "$output")"
 export package_cache=$(realpath "$cache")
@@ -68,7 +68,7 @@ GPGDir = $GNUPGHOME
 CONF
 root="$work/root"
 mkdir -p "$root/var/lib/pacman" "$root/var/cache/pacman/pkg" "$root/etc"
-export KERNDESK_OMARCHY_IMAGE_ID=arch-omarchy:4.5.0-3-r1
+export KERNDESK_OMARCHY_IMAGE_ID=arch-omarchy:4.5.0-3-desktop-r2
 
 # Mask the pinned image's hooks during the host-side transaction. Those hooks
 # run ARM executables and assume an installed host. Prepare guest state below.

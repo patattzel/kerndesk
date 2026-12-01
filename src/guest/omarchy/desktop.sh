@@ -42,10 +42,11 @@ bus=$!
 wm=
 shell=
 terminal=
+wallpaper=
 ready=
 shell_rc=
 trap '
-    for process in "$terminal" "$shell" "$wm" "$bus"; do
+    for process in "$terminal" "$shell" "$wallpaper" "$wm" "$bus"; do
         [ -z "$process" ] || kill "$process" 2>/dev/null || true
     done
     [ -z "$ready" ] || rm -f "$ready"
@@ -74,6 +75,11 @@ omarchy_state="$HOME/.local/state/omarchy"
 theme_state="$omarchy_state/current"
 if [ ! -e "$theme_state/theme.name" ]; then
     OMARCHY_THEME_HEADLESS=1 omarchy-theme-set tokyo-night
+fi
+if command -v xdg-user-dirs-update >/dev/null; then xdg-user-dirs-update; fi
+if [ ! -e "$HOME/.config/xdg-terminals.list" ]; then
+    mkdir -p "$HOME/.config"
+    printf 'foot.desktop\n' > "$HOME/.config/xdg-terminals.list"
 fi
 shell_config="$HOME/.config/omarchy/shell.json"
 if [ ! -e "$shell_config" ]; then
@@ -106,6 +112,20 @@ done
 printf '%s\n' "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
 dbus-update-activation-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 
+background="$(readlink -f "$theme_state/background" || true)"
+if [ -f "$background" ] && command -v swaybg >/dev/null; then
+    case "$background" in
+        *.webp)
+            png="$XDG_RUNTIME_DIR/kerndesk-background.png"
+            if dwebp -quiet "$background" -o "$png" > "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1; then
+                background="$png"
+            fi
+            ;;
+    esac
+    swaybg --image "$background" --mode fill >> "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1 &
+    wallpaper=$!
+fi
+
 ready=$(mktemp)
 shell_rc=$(mktemp)
 cat > "$shell_rc" <<'BASHRC'
@@ -133,7 +153,7 @@ done
 # Skip the physical boot splash handoff. Give the interactive desktop priority
 # over Quickshell while it loads its QML plugins.
 printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
-OMARCHY_STARTUP_BACKGROUND="$(readlink -f "$theme_state/background" || true)" \
+OMARCHY_STARTUP_BACKGROUND="$background" \
     QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
     nice -n 10 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
 shell=$!

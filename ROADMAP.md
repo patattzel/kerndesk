@@ -32,8 +32,9 @@
 
 ## Cloudron Community App and backups
 
-- Install the candidate image on Cloudron and check actual OIDC, restored
-  uploads, HTTP ranges and browser isolation through its reverse proxy.
-- Implement the authenticated disk snapshot flow in the architecture.
+- Install the candidate image on Cloudron and verify OIDC, HTTP ranges and
+  backup restoration through the platform.
+- Verify concurrent hosted users and improve browser-mode disk latency.
+- Add opt-in import for browser-local prototype disks.
 - Publish a tested image and a CloudronVersions.json entry that pins its
   immutable digest. Include corresponding source and third-party notices.

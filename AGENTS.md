@@ -2,9 +2,12 @@
 
 - Keep KernDesk independent. Treat Kernbox and Unkernel checkouts as read-only
   references. Record source revisions and preserve licenses when adapting code.
-- Keep guest execution, disk writes, input and graphics in the browser.
-  Server-side service code hosts assets, authenticates and serves package
-  requests to configured archives.
+- Keep Unkernel as the guest boundary in both execution modes. Browser mode
+  runs CPU and graphics on the client. Cloudron mode runs the VM in a Node
+  worker and serves only that user's frames and input.
+- Use the verified OIDC issuer and subject for managed disk ownership.
+  Keep one writer per disk and coordinate backup with the active writer.
+  Preserve the browser-local disk mode for development.
 - Use TypeScript with Node 24 and Vite. Keep distro URLs, storage identifiers
   and guest startup scripts in the distro profile.
 - Run `npm ci`, `npm run typecheck`, `npm test` and `npm run build` before
