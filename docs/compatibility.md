@@ -134,9 +134,10 @@ and digits. The image uses `archomarchy`, and startup checks that Unkernel
 mounted the writable overlay on the data disk.
 
 The browser end-to-end test checks scanout pixels, Wayland, the app launcher,
-mouse position and persistence of files created through the virtual keyboard. A second test
-opens the expanded image in Chromium with a server-managed disk, writes a
-file, shuts down and reads the same file from a hosted Node Unkernel session.
+mouse position and persistence of files created through the virtual keyboard.
+A second test opens the expanded image in Chromium with a server-managed
+disk, writes a file, shuts down and reads the file from a hosted Node Unkernel
+session in a fresh browser context.
 It also types into hosted Foot, takes a live backup of the frozen ext4 disk
 and shuts the guest down. Node integration tests verify disk isolation for
 two mocked OIDC identities and restore checkpointed disk bytes. The tests
@@ -147,8 +148,9 @@ The expanded image includes Nautilus 51.1, Omarchy Chromium 148.0.7778.96,
 LibreOffice 26.8.1, Neovim 0.12.6 and Fuzzel 1.15.0. Nautilus started as a
 guest process but did not map a Wayland window during browser probes with
 either GTK's Cairo or GL renderer. Its logs report a missing Mutter service
-channel. General guest internet access, profile-specific Vulkan, PipeWire
-media, full portal behavior and online upgrades remain open.
+channel. Chromium and LibreOffice also did not present windows during the
+short launch probes. General guest internet access, profile-specific Vulkan,
+PipeWire media, full portal behavior and online upgrades remain open.
 
 ```sh
 docker build --target omarchy-image --output type=local,dest=public/distros .
