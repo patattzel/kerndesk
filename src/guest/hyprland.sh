@@ -56,11 +56,13 @@ seat=$!
 wm=
 terminal=
 ready=
+shell_rc=
 trap '
     for process in "$terminal" "$wm"; do
         [ -z "$process" ] || kill "$process" 2>/dev/null || true
     done
     [ -z "$ready" ] || rm -f "$ready"
+    [ -z "$shell_rc" ] || rm -f "$shell_rc"
     rm -f "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
     sudo kill "$seat" 2>/dev/null || true
 ' EXIT
@@ -110,7 +112,19 @@ done
 
 printf '%s\n' "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
 ready=$(mktemp)
-foot --font='DejaVu Sans Mono:size=11' sh -c 'echo ready > "$1"; exec "${SHELL:-/bin/sh}" -l' _ "$ready" &
+shell_rc=$(mktemp)
+# The Foot child can start before Bash is ready to accept keyboard input.
+cat > "$shell_rc" <<'BASHRC'
+[ ! -r "$HOME/.bashrc" ] || . "$HOME/.bashrc"
+__kerndesk_first_prompt() {
+    if [[ -n ${KERNDESK_FOOT_READY:-} ]]; then
+        printf 'ready\n' > "$KERNDESK_FOOT_READY"
+        unset KERNDESK_FOOT_READY
+    fi
+}
+PROMPT_COMMAND=(__kerndesk_first_prompt "${PROMPT_COMMAND[@]}")
+BASHRC
+KERNDESK_FOOT_READY="$ready" foot --font='DejaVu Sans Mono:size=11' bash --rcfile "$shell_rc" -i &
 terminal=$!
 for attempt in $(seq 1 60); do
     if [ -s "$ready" ]; then break; fi
