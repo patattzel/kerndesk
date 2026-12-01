@@ -22,15 +22,13 @@
 
 ## Arch Linux ARM and Omarchy
 
-- Build a pinned Arch Linux ARM root image with the upstream `kwroot`
-  conventions and a cleanly stoppable init. Verify normal and persistent boot.
-- Resolve Arch Linux ARM and Omarchy ARM64 packages using their signed
-  repositories. Test the default package set and flag instruction-set,
-  service, session and kernel constraints.
-- Bring up a minimal Hyprland session before adding Omarchy's user-space
-  defaults. Select only the pieces relevant to the browser guest.
-- Measure boot, compositor startup and storage cost before choosing the
-  default profile.
+- The experimental profile builds an Arch Linux ARM `kwroot` image from
+  pinned signed packages and starts Hyprland, the Omarchy shell and Foot.
+- Verify more Omarchy applications and theme changes. Define the subset of
+  desktop services the browser can support, including PipeWire and portals.
+- Design signed package updates and test them against existing browser disks.
+- Measure cold boot, compositor startup and storage on more browsers and
+  hardware before promoting the profile.
 
 ## Cloudron Community App and backups
 

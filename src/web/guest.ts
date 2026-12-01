@@ -5,6 +5,12 @@ export type Session = { storageId: string; name: string; sso: boolean };
 
 export async function boot(profile: DesktopProfile, session: Session, log: (line: string) => void, onDiskError: (error: unknown) => void) {
   if (!crossOriginIsolated) throw new Error("Open KernDesk on HTTPS or localhost with cross-origin isolation.");
+  if (profile.missingImageMessage) {
+    const image = await fetch(profile.image, { method: "HEAD", cache: "no-store" });
+    if (!image.ok || image.headers.get("content-type")?.startsWith("text/html")) {
+      throw new Error(profile.missingImageMessage);
+    }
+  }
   const support = await checkSupport();
   if (!support.ok) throw new Error(support.problems.join("; "));
   const canvas = document.createElement("canvas");

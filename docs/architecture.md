@@ -18,11 +18,11 @@ exposes the DRM device to Mesa inside the guest. Xorg uses modesetting and
 glamor. The page presents the GPU scanout on a canvas and sends input to
 the guest's evdev devices. A separate vsock PTY drives the browser terminal.
 
-`src/web/profiles.ts` defines the Openbox and experimental Hyprland profiles
-with a common Debian image and package route. Each profile supplies a startup
-recipe, a graphics probe and a separate persistent storage ID.
-`src/web/guest.ts` boots either profile through Unkernel. Another distro needs
-a compatible ARM64 root image, package sources and a startup recipe.
+`src/web/profiles.ts` defines two profiles that share a Debian image and
+package route, plus the Omarchy profile with its own Arch Linux ARM image.
+Each profile supplies a startup recipe, a graphics probe and a separate
+persistent storage ID. `src/web/guest.ts` boots them through the same Unkernel
+runtime. Another distro needs a compatible ARM64 root image and startup recipe.
 
 The Hyprland guest starts a VT-less seatd session to open VirtIO-GPU's DRM
 card. It populates the guest udev input database before launching the
@@ -36,6 +36,22 @@ signed Release metadata and package hashes. The browser maps one guest-only
 HTTP hostname to the same-origin server. Node forwards only GET and HEAD
 under Debian's `dists/` and `pool/` paths to the fixed HTTPS archive.
 There is no general guest egress relay.
+
+### Omarchy guest image
+
+`scripts/build-omarchy.sh` assembles an EROFS `kwroot` image from the pinned
+ARM64 package lock. The builder checks SHA-256 for every archive and has
+Pacman verify each detached signature against the pinned signing keys.
+It skips the Arch installation hooks and prepares users and schemas on the
+build host. Unkernel's read-only base opens the image over HTTP ranges and
+mounts the separate writable ext4 overlay.
+
+The guest init starts Unkernel's console and exec transport along with
+D-Bus. The desktop launcher sets up seatd and udev, then starts the packaged
+Hyprland configuration, Quickshell and Foot. The session uses a D-Bus session
+bus and launches the shell directly. Browser shutdown asks guest init to
+stop its processes and invoke Unkernel's ext4 flush. Package updates and
+physical-host provisioning are follow-up work.
 
 ## Kernbox reuse
 

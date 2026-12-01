@@ -1,7 +1,7 @@
 import type { WorkerKernel } from "unkernel/web";
 import { attachDisplay } from "./display.js";
 import { boot, type Session } from "./guest.js";
-import { hyprland, openbox, type DesktopProfile } from "./profiles.js";
+import { hyprland, omarchy, openbox, type DesktopProfile } from "./profiles.js";
 import { createTerminal } from "./terminal.js";
 import "./styles.css";
 
@@ -17,7 +17,8 @@ const status = element("status");
 const displayMessage = element("display-message");
 const terminal = createTerminal(element("terminal"));
 let vm: WorkerKernel | undefined;
-const selectedProfile = () => profileSelect.value === "hyprland" ? hyprland : openbox;
+const profiles = new Map([["openbox", openbox], ["hyprland", hyprland], ["omarchy", omarchy]]);
+const selectedProfile = () => profiles.get(profileSelect.value) ?? openbox;
 let active = false;
 let shuttingDown = false;
 
@@ -81,7 +82,7 @@ async function run(user: Session, profile: DesktopProfile) {
           revealDesktop();
         });
         stop.disabled = false;
-        status.textContent = "Preparing the Debian desktop. The first boot installs packages…";
+        status.textContent = profile.prepareMessage;
         showTerminal(true);
         const installer = await current.spawn("sh", ["-c", profile.desktopScript, "kerndesk", "--install"], { pty: false });
         const [, , result] = await Promise.all([terminal.read(installer.stdout), terminal.read(installer.stderr), installer.ended]);
@@ -177,7 +178,8 @@ async function checkGraphics(profile: DesktopProfile) {
 }
 
 function updateProfileLabel() {
-  displayMessage.textContent = `Debian ARM64 · ${selectedProfile().name}`;
+  const profile = selectedProfile();
+  displayMessage.textContent = `${profile.distribution} · ${profile.name}`;
 }
 
 profileSelect.onchange = () => {

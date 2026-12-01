@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [desktop, hyprland]
+        profile: [desktop, hyprland, omarchy]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -23,9 +23,14 @@ jobs:
       - if: matrix.profile == 'desktop'
         run: npm test
       - run: npm run fetch:distro
+      - name: Build the signed Omarchy guest
+        if: matrix.profile == 'omarchy'
+        run: docker build --target omarchy-image --output type=local,dest=public/distros .
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser -- ${{ matrix.profile }}.spec.ts
+        env:
+          KERNDESK_TEST_OMARCHY: ${{ matrix.profile == 'omarchy' && '1' || '' }}
       - uses: actions/upload-artifact@v7
         if: always()
         with:

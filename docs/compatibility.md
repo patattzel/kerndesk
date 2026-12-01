@@ -105,24 +105,40 @@ byte-range requests with a read-only container filesystem.
 
 ## Arch Linux ARM and Omarchy
 
-The Arch Linux ARM `core`, `extra` and `alarm` indexes contained aarch64
-glibc 2.43, Pacman 7.1, systemd 262, Mesa 26.3, libdrm 2.4 and Hyprland
-0.57.2-2. Omarchy's stable aarch64 index contained Omarchy 4.5.0-3 and its
-Hyprland 0.56.2-7 and Aquamarine builds. Each of Omarchy's 21 immediate
-dependency names was present or provided across those indexes. This check
-did not resolve version constraints, transitive dependencies or signatures.
+The experimental profile builds an approximately 878 MiB EROFS image from
+363 signature-verified packages. The lock combines Omarchy's stable ARM64
+channel and its Arch Linux ARM mirror, with Omarchy's Hyprland stack taking
+precedence. The guest uses glibc 2.43, Pacman 7.1, systemd-udevd 262,
+libdrm 2.4.134, Mesa 26.2.5, Hyprland 0.56.2-7, Quickshell 0.3.2.r7.g2b4501a-1
+and the Omarchy 4.5.0-3 packages.
 
-Omarchy's ARM64 package templates explicitly select Arch Linux ARM and the
-Omarchy ARM64 repository. Its install steps configure user and system
-services, sessions, Btrfs snapshot tooling and platform-specific boot
-components. Unkernel owns the kernel and boot path, and KernDesk currently
-uses an ext4 write layer. An Arch prototype therefore needs an ARM64
-`kwroot` image and compatible init, followed by graphics and session tests.
-Probe Pacman, glibc and the compositor binaries against Unkernel's emulated
-ARMv8.0-A baseline and supported extensions before layering on Omarchy's
-desktop configuration.
+On 2026-12-01, Chromium 156.0.8078.79 with SwiftShader booted the guest through
+Unkernel 0.3.0-261130-3ef745b. Mesa reported a GBM/EGL context and the
+`virgl` OpenGL ES renderer. Hyprland presented the `Virtual-1` output at
+1024×640, registered `kwinput` devices and served the Wayland compositor,
+seat, output and `xdg_wm_base` interfaces. Foot opened using Omarchy's
+generated Tokyo Night configuration. Hyprland registered the Omarchy bar
+and background layers from its Quickshell process.
+
+Two boot issues shaped the browser session. Omarchy's native startup cover
+can obscure the canvas, so KernDesk starts the shell after the Wayland and
+Hyprland control sockets are ready and skips the physical boot splash
+handoff. Unkernel's overlay name must contain only lowercase ASCII letters
+and digits. The image uses `archomarchy`, and startup checks that Unkernel
+mounted the writable overlay on the data disk.
+
+The end-to-end test checks visible scanout pixels, the graphics and Wayland
+probe, mouse position, a file written with browser keyboard input, and that
+the file survives a clean shutdown and page reload. Profile-specific Vulkan,
+PipeWire media, full portal behavior and online upgrades remain to be tested.
+
+```sh
+docker build --target omarchy-image --output type=local,dest=public/distros .
+npm run build
+KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts
+```
 
 [Arch Linux ARM Hyprland package](https://archlinuxarm.org/packages/aarch64/hyprland),
-[Arch Linux ARM mirrors](https://mirror.archlinuxarm.org/aarch64/),
+[Arch Linux ARM mirror used for the image](https://arm-stable-mirror.omarchy.org/aarch64/),
 [Omarchy stable aarch64 index](https://pkgs.omarchy.org/stable/aarch64/omarchy.db),
 [Omarchy source inspected](https://github.com/omacom/omarchy/tree/2b2ef0a78053ad77676be4f4366819f767705da5).
