@@ -175,6 +175,43 @@ Chromium, LibreOffice, and Quickshell widgets under software rendering remains
 partial/slow; profile-specific Vulkan, PipeWire media, full XDG portal
 behavior, and online upgrades remain open.
 
+## Runtime hardening and verification (2026-12-01)
+
+Tested on 2026-12-01 with Node `24.23.0`, Unkernel `0.3.0-261130-3ef745b`, the
+pinned Debian 13.7 ARM64 image (`debian.erofs`), and Chromium `159.0.8154.6`
+with ANGLE SwiftShader on a 2-core / 7.8 GiB RAM Linux runner:
+
+- **Node integration & catalog suite (`npm test`, `npm run cloudron:verify`)**:
+  All 14 tests passed, covering OIDC PKCE/nonce/signature verification, sliding
+  session cookie renewal (`< 4h` remaining of the `8h` TTL), strict lease token
+  fencing on `GET /api/desktop/disk-image?lease=…`, atomic disk-backed staged
+  sync transactions (`/sync/begin` -> `PUT /sync/:id` -> abort/commit under a
+  single per-owner lock), 64×64 FNV-1a dirty-tile hashing and packing (`0x03`),
+  `SafeWispServer` IPv4/IPv6/NAT64/Teredo/documentation/Cloudron/SMTP-25
+  blocking, and upload filename sanitization.
+- **Browser E2E (persistent Chromium 159 profile + SwiftShader)**:
+  Cold-installed and booted Debian Xorg/Openbox in adaptive `1c UP` worker mode
+  (`HUD: 1c UP · Software GPU · 512.0s`, warm restart `15.5s`), verified
+  non-black VirtIO-GPU scanout pixels, multi-tab Web Locks rejection, DRM
+  `renderD128` + Mesa `virgl` EGL/GLX + Xorg `glamor X acceleration enabled`,
+  XTerm keyboard input, browser-to-guest file upload (`#file-upload-input` ->
+  `~/Downloads/hello-kerndesk.txt`), clean shutdown, and persistence of both
+  files across reload.
+- **Partial / environment-bound results**:
+  - In Playwright's default incognito `browser.newContext()` on this 7.8 GiB
+    RAM runner, Chromium 159 capped off-the-record OPFS writes at `416 MiB`
+    (while `navigator.storage.estimate()` still reported `10 GiB`), causing the
+    cold Debian `apt-get` install in `test/browser/desktop.spec.ts` to fail
+    with `QuotaExceededError` at package 134/140 (`x11-xkb-utils`). On a
+    disk-backed Chromium profile (or runners with larger RAM/incognito pools),
+    the same build completed without quota errors.
+  - `test/browser/omarchy.spec.ts` and `test/browser/managed-omarchy.spec.ts`
+    were not re-run in this pass because the optional ~1.7 GiB
+    `omarchy-4.5.0-3-desktop.erofs` image was not built locally; the hosted
+    dirty-tile decoder, atomic `CloudOverlaySyncer`, and Quickshell opt-in gate
+    remain to be exercised against a freshly built Omarchy image and a live
+    Cloudron instance.
+
 ```sh
 docker build --target omarchy-image --output type=local,dest=public/distros .
 npm run build

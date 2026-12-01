@@ -1,4 +1,4 @@
-import { F_FLUSH, FlushTracker, IdbStore, type BlockDevice } from "unkernel/web";
+import { IdbStore } from "unkernel/web";
 import { attachInput, sendKeyChord, type DesktopInput, type SuperAliasMode } from "./display.js";
 import type { DesktopKeyboardLayout } from "./desktop-keys.js";
 
@@ -43,7 +43,6 @@ export type OmarchyAppAction =
 const maxTransfer = 2 * 1024 * 1024;
 const api = "/api/desktop";
 const PAGE_SIZE = 4096;
-const MAX_CACHE_PAGES = 8192; // 32 MiB coherent LRU page cache for CloudDisk
 
 async function checked(response: Response) {
   if (response.ok) return response;
@@ -57,6 +56,18 @@ async function inflateRaw(compressed: Uint8Array): Promise<Uint8Array> {
   void writer.write(compressed as unknown as BufferSource).then(() => writer.close());
   const out = await new Response(ds.readable).arrayBuffer();
   return new Uint8Array(out);
+}
+
+/** Fast deterministic 64-bit FNV-1a hash for incremental 4 KiB block delta tracking. */
+function hashBlock64(data: Uint8Array): bigint {
+  let h = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
+  const mask = 0xffffffffffffffffn;
+  for (let i = 0; i < data.length; i++) {
+    h ^= BigInt(data[i]);
+    h = (h * prime) & mask;
+  }
+  return h ^ (BigInt(data.length) << 48n);
 }
 
 export class DesktopConnection {
@@ -108,8 +119,14 @@ export class DesktopConnection {
     return `${proto}//${location.host}/ws/desktop/display?token=${encodeURIComponent(this.token)}`;
   }
 
+  /**
+   * Lease-scoped virtual disk URL for Unkernel's worker-mode HttpDisk.
+   * Scoping the URL to the active lease enforces server-side single-writer
+   * fencing on reads and ensures stale IndexedDB overlays from crashed or
+   * multi-device sessions are automatically discarded by HttpDisk.
+   */
   diskImageUrl(): string {
-    return `${location.origin}${api}/disk-image`;
+    return `${location.origin}${api}/disk-image?lease=${encodeURIComponent(this.token)}`;
   }
 
   async request(path: string, options: RequestInit = {}) {
@@ -120,9 +137,22 @@ export class DesktopConnection {
         ...options,
         headers,
         cache: "no-store",
-        signal: AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(40_000)]),
+        signal: AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(45_000)]),
       })
     );
+  }
+
+  async uploadFile(name: string, bytes: Uint8Array): Promise<string> {
+    const response = await this.request("/upload", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-KernDesk-Filename": encodeURIComponent(name),
+      },
+      body: Uint8Array.from(bytes),
+    });
+    const data = (await response.json()) as { path?: string };
+    return data.path ?? `~/Downloads/${name}`;
   }
 
   heartbeat(onFailure: (error: unknown) => void) {
@@ -142,264 +172,131 @@ export class DesktopConnection {
   }
 }
 
-/**
- * Coherent 32 MiB 4 KiB-page LRU read/write-through cache over Cloudron's
- * exclusive lease block API. Turns hot ext4 superblock, journal, inode, and
- * directory reads into instant in-RAM hits while keeping writes ordered and durable.
- */
-export class CloudDisk implements BlockDevice {
-  readonly persistent = true;
-  readonly flags = F_FLUSH;
-  readonly size: number;
-  cacheHits = 0;
-  cacheMisses = 0;
-  private readonly flushes = new FlushTracker();
-  private readonly cache = new Map<number, Uint8Array>();
-  private pending: Promise<unknown> = Promise.resolve();
-
-  constructor(private readonly connection: DesktopConnection, private readonly onError: (error: unknown) => void) {
-    this.size = connection.size;
-  }
-
-  get flushSeq() {
-    return this.flushes.flushSeq;
-  }
-
-  whenFlushed(after: number) {
-    return this.flushes.whenFlushed(after);
-  }
-
-  private cacheGet(pageIndex: number): Uint8Array | undefined {
-    const hit = this.cache.get(pageIndex);
-    if (!hit) return undefined;
-    // Refresh LRU order
-    this.cache.delete(pageIndex);
-    this.cache.set(pageIndex, hit);
-    return hit;
-  }
-
-  private cachePut(pageIndex: number, data: Uint8Array) {
-    if (this.cache.has(pageIndex)) {
-      this.cache.delete(pageIndex);
-    } else if (this.cache.size >= MAX_CACHE_PAGES) {
-      const oldest = this.cache.keys().next().value;
-      if (oldest !== undefined) this.cache.delete(oldest);
-    }
-    this.cache.set(pageIndex, data);
-  }
-
-  private async fetchRange(offset: number, length: number): Promise<Uint8Array> {
-    const response = await this.connection.request(`/disk?offset=${offset}&length=${length}`);
-    const result = new Uint8Array(await response.arrayBuffer());
-    if (result.length !== length) throw new Error("Cloudron returned a short virtual disk read.");
-    return result;
-  }
-
-  private async readCached(offset: number, target: Uint8Array): Promise<void> {
-    const firstPage = Math.floor(offset / PAGE_SIZE);
-    const lastPage = Math.floor((offset + target.length - 1) / PAGE_SIZE);
-
-    // Coalesce contiguous missing 4 KiB pages into minimal HTTP range fetches
-    let page = firstPage;
-    while (page <= lastPage) {
-      if (this.cacheGet(page)) {
-        this.cacheHits += 1;
-        page += 1;
-        continue;
-      }
-      const runStart = page;
-      const maxPagesPerFetch = Math.floor(maxTransfer / PAGE_SIZE);
-      while (page <= lastPage && !this.cache.has(page) && page - runStart < maxPagesPerFetch) {
-        page += 1;
-      }
-      const runCount = page - runStart;
-      this.cacheMisses += runCount;
-      const fetchOffset = runStart * PAGE_SIZE;
-      const fetchLen = Math.min(runCount * PAGE_SIZE, this.size - fetchOffset);
-      const fetched = await this.fetchRange(fetchOffset, fetchLen);
-      for (let i = 0; i < runCount; i++) {
-        const start = i * PAGE_SIZE;
-        const end = Math.min(start + PAGE_SIZE, fetched.length);
-        if (end - start === PAGE_SIZE) {
-          this.cachePut(runStart + i, fetched.slice(start, end));
-        }
-      }
-    }
-
-    // Assemble requested slice from coherent pages
-    let pos = 0;
-    let curOffset = offset;
-    while (pos < target.length) {
-      const pIdx = Math.floor(curOffset / PAGE_SIZE);
-      const pOff = curOffset % PAGE_SIZE;
-      const take = Math.min(target.length - pos, PAGE_SIZE - pOff);
-      const cached = this.cache.get(pIdx);
-      if (cached) {
-        target.set(cached.subarray(pOff, pOff + take), pos);
-      } else {
-        // Tail unaligned edge case
-        const direct = await this.fetchRange(curOffset, take);
-        target.set(direct, pos);
-      }
-      pos += take;
-      curOffset += take;
-    }
-  }
-
-  private updateCacheOnWrite(offset: number, bytes: Uint8Array) {
-    let pos = 0;
-    let curOffset = offset;
-    while (pos < bytes.length) {
-      const pIdx = Math.floor(curOffset / PAGE_SIZE);
-      const pOff = curOffset % PAGE_SIZE;
-      const take = Math.min(bytes.length - pos, PAGE_SIZE - pOff);
-      if (pOff === 0 && take === PAGE_SIZE) {
-        this.cachePut(pIdx, bytes.slice(pos, pos + PAGE_SIZE));
-      } else {
-        const existing = this.cacheGet(pIdx);
-        if (existing) {
-          existing.set(bytes.subarray(pos, pos + take), pOff);
-        }
-      }
-      pos += take;
-      curOffset += take;
-    }
-  }
-
-  private async transfer(offset: number, views: Uint8Array[], write: boolean) {
-    try {
-      for (const view of views) {
-        if (!write) {
-          await this.readCached(offset, view);
-          offset += view.length;
-          continue;
-        }
-        for (let start = 0; start < view.length; start += maxTransfer) {
-          const bytes = view.subarray(start, start + maxTransfer);
-          await this.connection.request(`/disk?offset=${offset}&length=${bytes.length}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/octet-stream" },
-            body: Uint8Array.from(bytes),
-          });
-          this.updateCacheOnWrite(offset, bytes);
-          offset += bytes.length;
-        }
-      }
-    } catch (error) {
-      this.onError(error);
-      throw error;
-    }
-  }
-
-  private enqueue(action: () => Promise<void>) {
-    const result = this.pending.catch(() => {}).then(action);
-    this.pending = result;
-    return result;
-  }
-
-  read(offset: number, views: Uint8Array[]) {
-    return this.enqueue(() => this.transfer(offset, views, false));
-  }
-  write(offset: number, views: Uint8Array[]) {
-    return this.enqueue(() => this.transfer(offset, views, true));
-  }
-  flush() {
-    return this.enqueue(() => this.sync());
-  }
-
-  private async sync() {
-    const seq = this.flushes.begin();
-    try {
-      await this.connection.request("/flush", { method: "POST" });
-      this.flushes.done(seq);
-    } catch (error) {
-      this.onError(error);
-      throw error;
-    }
-  }
-}
-
 export interface OverlaySyncResult {
   blocksSynced: number;
   bytesSynced: number;
 }
 
+export interface OverlaySyncOptions {
+  clearAfterSync?: boolean;
+  /**
+   * Optional quiesce wrapper (e.g. fsfreeze /data) executed strictly around
+   * the single-transaction IndexedDB snapshot so live checkpoints are
+   * crash-consistent without blocking the guest during network upload.
+   */
+  withQuiesce?: <T>(capture: () => Promise<T>) => Promise<T>;
+}
+
 /**
- * Flush only the dirty 4 KiB blocks written into Unkernel's worker-mode HttpDisk
- * IndexedDB overlay back to Cloudron's authoritative omarchy.ext4, coalescing
- * contiguous blocks into up to 2 MiB PUT requests followed by fsync.
+ * Tracks 64-bit block hashes across a browser session and commits ONLY newly
+ * modified 4 KiB blocks to Cloudron via the atomic staged sync protocol
+ * (/sync/begin -> PUT /sync/:id -> /sync/:id/commit).
  */
-export async function syncCloudOverlay(
-  storeName: string,
-  connection: DesktopConnection,
-  opts: { clearAfterSync?: boolean } = {}
-): Promise<OverlaySyncResult> {
-  if (typeof indexedDB === "undefined") return { blocksSynced: 0, bytesSynced: 0 };
-  const store = new IdbStore(storeName);
-  let blocksSynced = 0;
-  let bytesSynced = 0;
-  const maxBlocksPerChunk = Math.floor(maxTransfer / PAGE_SIZE);
+export class CloudOverlaySyncer {
+  private readonly committedHashes = new Map<number, bigint>();
 
-  try {
-    let cursor = 0;
-    let runStart = -1;
-    let runBlocks: Uint8Array[] = [];
+  async sync(
+    storeName: string,
+    connection: DesktopConnection,
+    opts: OverlaySyncOptions = {}
+  ): Promise<OverlaySyncResult> {
+    if (typeof indexedDB === "undefined") return { blocksSynced: 0, bytesSynced: 0 };
+    const store = new IdbStore(storeName);
 
-    const flushRun = async () => {
-      if (runStart < 0 || runBlocks.length === 0) return;
-      const offset = runStart * PAGE_SIZE;
-      const maxBytes = Math.min(runBlocks.length * PAGE_SIZE, connection.size - offset);
-      if (maxBytes <= 0) {
-        runStart = -1;
-        runBlocks = [];
-        return;
-      }
-      const payload = new Uint8Array(maxBytes);
-      for (let i = 0; i < runBlocks.length; i++) {
-        const block = runBlocks[i];
-        const dst = i * PAGE_SIZE;
-        if (dst >= maxBytes) break;
-        if (block.length > 0) {
-          payload.set(block.subarray(0, Math.min(block.length, maxBytes - dst)), dst);
+    try {
+      const captureSnapshot = async () => store.readAll();
+      const snapshot = opts.withQuiesce ? await opts.withQuiesce(captureSnapshot) : await captureSnapshot();
+
+      // Diff snapshot against already-committed block hashes in memory.
+      const dirtyEntries: Array<[number, Uint8Array, bigint]> = [];
+      for (const [blockIdx, data] of snapshot) {
+        const hash = hashBlock64(data);
+        if (this.committedHashes.get(blockIdx) !== hash) {
+          dirtyEntries.push([blockIdx, data, hash]);
         }
       }
-      await connection.request(`/disk?offset=${offset}&length=${payload.length}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: payload,
-      });
-      blocksSynced += runBlocks.length;
-      bytesSynced += payload.length;
-      runStart = -1;
-      runBlocks = [];
-    };
 
-    for (;;) {
-      const batch = await store.range(cursor, 512);
-      if (batch.length === 0) break;
-      for (const [blockIdx, data] of batch) {
-        if (
-          runStart >= 0 &&
-          (blockIdx !== runStart + runBlocks.length || runBlocks.length >= maxBlocksPerChunk)
-        ) {
-          await flushRun();
+      if (dirtyEntries.length === 0) {
+        if (opts.clearAfterSync) {
+          await store.clear();
+          this.committedHashes.clear();
         }
-        if (runStart < 0) runStart = blockIdx;
-        runBlocks.push(data);
-        cursor = blockIdx + 1;
+        return { blocksSynced: 0, bytesSynced: 0 };
       }
-    }
-    await flushRun();
 
-    if (blocksSynced > 0) {
-      await connection.request("/flush", { method: "POST" });
+      dirtyEntries.sort((a, b) => a[0] - b[0]);
+
+      const beginRes = await connection.request("/sync/begin", { method: "POST" });
+      const { syncId } = (await beginRes.json()) as { syncId: string };
+      let committed = false;
+      const maxBlocksPerChunk = Math.floor(maxTransfer / PAGE_SIZE);
+      let blocksSynced = 0;
+      let bytesSynced = 0;
+
+      try {
+        let runStart = -1;
+        let runBlocks: Uint8Array[] = [];
+
+        const stageRun = async () => {
+          if (runStart < 0 || runBlocks.length === 0) return;
+          const offset = runStart * PAGE_SIZE;
+          const maxBytes = Math.min(runBlocks.length * PAGE_SIZE, connection.size - offset);
+          if (maxBytes <= 0) {
+            runStart = -1;
+            runBlocks = [];
+            return;
+          }
+          const payload = new Uint8Array(maxBytes);
+          for (let i = 0; i < runBlocks.length; i++) {
+            const block = runBlocks[i];
+            const dst = i * PAGE_SIZE;
+            if (dst >= maxBytes) break;
+            if (block.length > 0) {
+              payload.set(block.subarray(0, Math.min(block.length, maxBytes - dst)), dst);
+            }
+          }
+          await connection.request(`/sync/${encodeURIComponent(syncId)}?offset=${offset}&length=${payload.length}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: payload,
+          });
+          blocksSynced += runBlocks.length;
+          bytesSynced += payload.length;
+          runStart = -1;
+          runBlocks = [];
+        };
+
+        for (const [blockIdx, data] of dirtyEntries) {
+          if (
+            runStart >= 0 &&
+            (blockIdx !== runStart + runBlocks.length || runBlocks.length >= maxBlocksPerChunk)
+          ) {
+            await stageRun();
+          }
+          if (runStart < 0) runStart = blockIdx;
+          runBlocks.push(data);
+        }
+        await stageRun();
+
+        await connection.request(`/sync/${encodeURIComponent(syncId)}/commit`, { method: "POST" });
+        committed = true;
+
+        for (const [blockIdx, , hash] of dirtyEntries) {
+          this.committedHashes.set(blockIdx, hash);
+        }
+        if (opts.clearAfterSync) {
+          await store.clear();
+          this.committedHashes.clear();
+        }
+        return { blocksSynced, bytesSynced };
+      } finally {
+        if (!committed) {
+          await connection.request(`/sync/${encodeURIComponent(syncId)}`, { method: "DELETE" }).catch(() => {});
+        }
+      }
+    } finally {
+      await store.close();
     }
-    if (opts.clearAfterSync) {
-      await store.clear();
-    }
-    return { blocksSynced, bytesSynced };
-  } finally {
-    await store.close();
   }
 }
 
@@ -451,6 +348,7 @@ export function attachHostedDisplay(
   let inputTimer = 0;
   let posting = false;
   let decoding = false;
+  const pendingFrames: Uint8Array[] = [];
   let queue: InputEvent[] = [];
   let frameCount = 0;
   let lastFpsAt = performance.now();
@@ -460,11 +358,7 @@ export function attachHostedDisplay(
     if (!lifetime.signal.aborted) cb.onError(error);
   };
 
-  const drawPixels = (width: number, height: number, pixels: Uint8ClampedArray, transport: "ws" | "http") => {
-    if (width < 1 || height < 1 || pixels.length !== width * height * 4) return;
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    ctx.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+  const recordFrame = (width: number, height: number, transport: "ws" | "http") => {
     cb.onFrame();
     frameCount += 1;
     const now = performance.now();
@@ -473,6 +367,68 @@ export function attachHostedDisplay(
       frameCount = 0;
       lastFpsAt = now;
       cb.onMetrics?.({ fps, width, height, transport });
+    }
+  };
+
+  const drawPixels = (width: number, height: number, pixels: Uint8ClampedArray, transport: "ws" | "http") => {
+    if (width < 1 || height < 1 || pixels.length !== width * height * 4) return;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    ctx.putImageData(new ImageData(pixels as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+    recordFrame(width, height, transport);
+  };
+
+  const drawDirtyTiles = (width: number, height: number, tileCount: number, raw: Uint8Array) => {
+    if (width < 1 || height < 1) return;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const dv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+    let pos = 0;
+    for (let i = 0; i < tileCount; i++) {
+      if (pos + 8 > raw.byteLength) break;
+      const x = dv.getUint16(pos, true);
+      const y = dv.getUint16(pos + 2, true);
+      const tw = dv.getUint16(pos + 4, true);
+      const th = dv.getUint16(pos + 6, true);
+      pos += 8;
+      const byteLen = tw * th * 4;
+      if (tw < 1 || th < 1 || pos + byteLen > raw.byteLength) break;
+      const tilePixels = new Uint8ClampedArray(raw.buffer, raw.byteOffset + pos, byteLen);
+      ctx.putImageData(new ImageData(tilePixels as Uint8ClampedArray<ArrayBuffer>, tw, th), x, y);
+      pos += byteLen;
+    }
+    recordFrame(width, height, "ws");
+  };
+
+  const drainFrames = async (socket: WebSocket) => {
+    if (decoding) return;
+    decoding = true;
+    try {
+      while (!lifetime.signal.aborted && ws === socket && pendingFrames.length > 0) {
+        const buf = pendingFrames.shift()!;
+        const pktType = buf[0];
+        const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+        const width = dv.getUint16(1, true);
+        const height = dv.getUint16(3, true);
+        const tileCount = pktType === 0x03 && buf.byteLength >= 7 ? dv.getUint16(5, true) : 0;
+        const compressed = buf.subarray(pktType === 0x03 ? 7 : 5);
+        try {
+          const raw = await inflateRaw(compressed);
+          if (lifetime.signal.aborted || ws !== socket) return;
+          if (pktType === 0x03) {
+            drawDirtyTiles(width, height, tileCount, raw);
+          } else {
+            drawPixels(width, height, new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), "ws");
+          }
+        } catch {
+          if (pktType === 0x03) {
+            pendingFrames.length = 0;
+            sendWsJson({ type: "requestFullFrame" });
+          }
+        }
+      }
+    } finally {
+      decoding = false;
     }
   };
 
@@ -579,7 +535,7 @@ export function attachHostedDisplay(
     void drawHttpLoop();
   }
 
-  // Primary transport: WebSocket binary deflate-raw delta stream + JSON input/control
+  // Primary transport: WebSocket binary deflate-raw full-frame (0x01) + dirty-tile delta (0x03) stream
   try {
     const socket = new WebSocket(connection.wsDisplayUrl());
     socket.binaryType = "arraybuffer";
@@ -622,24 +578,24 @@ export function attachHostedDisplay(
         return;
       }
 
-      if (!(ev.data instanceof ArrayBuffer) || decoding) return;
+      if (!(ev.data instanceof ArrayBuffer)) return;
       const buf = new Uint8Array(ev.data);
-      if (buf.byteLength < 5 || buf[0] !== 0x01) return;
-      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-      const width = dv.getUint16(1, true);
-      const height = dv.getUint16(3, true);
-      const compressed = buf.subarray(5);
-      decoding = true;
-      void inflateRaw(compressed)
-        .then(raw => {
-          if (!lifetime.signal.aborted && ws === socket) {
-            drawPixels(width, height, new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength), "ws");
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          decoding = false;
-        });
+      if (buf.byteLength < 5) return;
+      const pktType = buf[0];
+      if (pktType !== 0x01 && pktType !== 0x03) return;
+      if (pktType === 0x01) {
+        // A full keyframe supersedes all queued prior deltas/frames.
+        pendingFrames.length = 0;
+        pendingFrames.push(buf);
+      } else {
+        if (pendingFrames.length >= 16) {
+          pendingFrames.length = 0;
+          sendWsJson({ type: "requestFullFrame" });
+          return;
+        }
+        pendingFrames.push(buf);
+      }
+      if (!decoding) void drainFrames(socket);
     };
 
     socket.onerror = () => {

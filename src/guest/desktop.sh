@@ -18,7 +18,11 @@ install_packages() {
         printf '%s\n' 'deb http://packages.kerndesk.test trixie main' |
             sudo tee /etc/apt/kerndesk.list >/dev/null
     fi
-    apt_flags='-o Dir::Etc::sourcelist=/etc/apt/kerndesk.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=1'
+    apt_tmp=$(mktemp -d /tmp/kerndesk-apt.XXXXXX)
+    mkdir -p "$apt_tmp/lists/partial" "$apt_tmp/archives/partial"
+    chmod 755 "$apt_tmp" "$apt_tmp/lists" "$apt_tmp/archives"
+    chmod 1777 "$apt_tmp/lists/partial" "$apt_tmp/archives/partial"
+    apt_flags="-o Dir::Etc::sourcelist=/etc/apt/kerndesk.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=1 -o Dir::State::lists=$apt_tmp/lists -o Dir::Cache::archives=$apt_tmp/archives -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Keep-Downloaded-Packages=false -o Dpkg::Options::=--force-unsafe-io -o Dpkg::Options::=--path-exclude=/usr/share/doc/* -o Dpkg::Options::=--path-exclude=/usr/share/man/* -o Dpkg::Options::=--path-exclude=/usr/share/locale/*"
     echo "Downloading Debian desktop packages…"
     # shellcheck disable=SC2086
     sudo apt-get $apt_flags update
@@ -26,6 +30,7 @@ install_packages() {
     sudo env DEBIAN_FRONTEND=noninteractive apt-get $apt_flags install -y --no-install-recommends \
         xserver-xorg-core xserver-xorg-input-evdev x11-xserver-utils libgl1-mesa-dri \
         libglx-mesa0 libegl-mesa0 libgles2 mesa-utils openbox xterm fonts-dejavu-core xfonts-base
+    sudo rm -rf "$apt_tmp"
     sync
 }
 

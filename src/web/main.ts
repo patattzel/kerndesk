@@ -1,8 +1,8 @@
 import type { AudioOut, KernelHandle } from "unkernel/web";
 import {
   attachHostedDisplay,
+  CloudOverlaySyncer,
   DesktopConnection,
-  syncCloudOverlay,
   type HostedDisplayHandle,
   type OmarchyAppAction,
   type Runtime,
@@ -27,6 +27,9 @@ import { hyprland, omarchy, openbox, type DesktopProfile } from "./profiles.js";
 import { createTerminal } from "./terminal.js";
 import "./styles.css";
 
+const THEME_NAME_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
+
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const profileSelect = element<HTMLSelectElement>("desktop-profile");
 const startBtn = element<HTMLButtonElement>("start");
@@ -39,16 +42,18 @@ const toggleBtn = element<HTMLButtonElement>("terminal-toggle");
 const panel = element("terminal-panel");
 const canvas = element<HTMLCanvasElement>("canvas");
 const stage = element("display");
+const dropOverlay = element("drop-overlay");
 const stageIdle = element("stage-idle");
 const statusEl = element("status");
 const displayMessage = element("display-message");
 const modePill = element("mode-pill");
-const omarchyDock = element("omarchy-dock");
 const themeSelect = element<HTMLSelectElement>("theme-select");
 const wallpaperBtn = element<HTMLButtonElement>("btn-wallpaper");
 const resolutionSelect = element<HTMLSelectElement>("resolution-select");
 const kbdSelect = element<HTMLSelectElement>("kbd-select");
 const syncBtn = element<HTMLButtonElement>("btn-sync");
+const uploadBtn = element<HTMLButtonElement>("btn-upload");
+const uploadInput = element<HTMLInputElement>("file-upload-input");
 const fxBtn = element<HTMLButtonElement>("btn-fx");
 const shortcutsBtn = element<HTMLButtonElement>("btn-shortcuts");
 const pasteBtn = element<HTMLButtonElement>("btn-paste");
@@ -57,7 +62,7 @@ const audioBtn = element<HTMLButtonElement>("btn-audio");
 const releaseBtn = element<HTMLButtonElement>("btn-release");
 const fullscreenBtn = element<HTMLButtonElement>("btn-fullscreen");
 const floatingDockZone = element("floating-dock-zone");
-const floatingDock = element("floating-dock");
+const floatingDock = element("omarchy-dock");
 const dockSuperBtn = element<HTMLButtonElement>("dock-super");
 const dockShortcutsBtn = element<HTMLButtonElement>("dock-shortcuts");
 const dockFullscreenBtn = element<HTMLButtonElement>("dock-fullscreen");
@@ -85,12 +90,15 @@ const toastHost = element("toast-host");
 
 const terminal = createTerminal(element("terminal"));
 let vm: KernelHandle | undefined;
+let terminalConnectedVm: KernelHandle | undefined;
 let audioOut: AudioOut | undefined;
 let hostedHandle: HostedDisplayHandle | undefined;
 let runtime: Runtime = { mode: "browser", storage: "local" };
 let stopHosted: (() => Promise<void>) | undefined;
 let activeCloudConnection: DesktopConnection | undefined;
 let activeCloudOverlayStore: string | undefined;
+let activeOverlaySyncer: CloudOverlaySyncer | undefined;
+let activeProfile: DesktopProfile | undefined;
 let syncingOverlay = false;
 let fxFull = false;
 let stickySuper = false;
@@ -124,10 +132,15 @@ try {
   // ignore
 }
 
-// Populate keyboard layout selector
-kbdSelect.innerHTML = DESKTOP_KEYBOARD_LAYOUTS.map(
-  l => `<option value="${l.id}">${l.label}</option>`
-).join("");
+// Populate keyboard layout selector safely
+kbdSelect.replaceChildren(
+  ...DESKTOP_KEYBOARD_LAYOUTS.map(l => {
+    const opt = document.createElement("option");
+    opt.value = l.id;
+    opt.textContent = l.label;
+    return opt;
+  })
+);
 
 function setState(state: "idle" | "booting" | "running" | "error") {
   document.body.dataset.state = state;
@@ -142,10 +155,23 @@ function toast(message: string, kind: "info" | "success" | "error" = "info") {
   window.setTimeout(() => el.remove(), 2600);
 }
 
+function ensureTerminalConnected() {
+  const current = vm;
+  if (!current || shuttingDown || terminalConnectedVm === current) return;
+  terminalConnectedVm = current;
+  void terminal.connect(current).catch(error => {
+    if (terminalConnectedVm === current) terminalConnectedVm = undefined;
+    if (!shuttingDown && vm === current) terminal.line(String(error));
+  });
+}
+
 function showTerminal(visible: boolean) {
   panel.hidden = !visible;
   toggleBtn.setAttribute("aria-expanded", String(visible));
-  if (visible) terminal.fit();
+  if (visible) {
+    terminal.fit();
+    ensureTerminalConnected();
+  }
 }
 
 function setBootStep(step: "kernel" | "storage" | "wayland" | "desktop", label: string, pct: number) {
@@ -192,16 +218,17 @@ function setKeysLocked(locked: boolean) {
 }
 
 function setRunningControls(visible: boolean, isOmarchy: boolean, isBrowser: boolean) {
-  omarchyDock.hidden = !(visible && isOmarchy);
   floatingDockZone.hidden = !(visible && isOmarchy);
   if (!visible) {
     shortcutsPopover.hidden = true;
+    dropOverlay.hidden = true;
     setStickySuper(false);
     setKeysLocked(false);
   }
   themeSelect.hidden = !(visible && isOmarchy);
   wallpaperBtn.hidden = !(visible && isOmarchy);
   syncBtn.hidden = !(visible && isBrowser && Boolean(activeCloudOverlayStore));
+  uploadBtn.hidden = !visible;
   fxBtn.hidden = !(visible && isOmarchy && isBrowser);
   shortcutsBtn.hidden = !(visible && isOmarchy);
   resolutionSelect.hidden = !visible;
@@ -243,13 +270,44 @@ async function triggerDesktopChord(chordName: string) {
 async function syncOverlayNow(notify: boolean) {
   const conn = activeCloudConnection;
   const storeName = activeCloudOverlayStore;
+  const syncer = activeOverlaySyncer;
   const current = vm;
-  if (!conn || !storeName || !current || syncingOverlay) return;
+  if (!conn || !storeName || !syncer || !current || syncingOverlay) return;
   syncingOverlay = true;
   syncBtn.disabled = true;
+  syncBtn.textContent = "Syncing…";
   try {
-    await current.sync();
-    const { blocksSynced, bytesSynced } = await syncCloudOverlay(storeName, conn, { clearAfterSync: false });
+    const canFreeze = activeProfile?.id === "arch-omarchy";
+    const { blocksSynced, bytesSynced } = await syncer.sync(storeName, conn, {
+      clearAfterSync: false,
+      withQuiesce: async capture => {
+        await current.sync({ timeout: 15_000 });
+        if (!canFreeze) return capture();
+        let frozen = false;
+        try {
+          const freezeRes = await current.exec("sudo", ["/usr/bin/fsfreeze", "--freeze", "/data"], {
+            signal: AbortSignal.timeout(10_000),
+          });
+          frozen = freezeRes.exitCode === 0;
+          if (frozen) await new Promise(resolve => window.setTimeout(resolve, 80));
+        } catch {
+          frozen = false;
+        }
+        try {
+          return await capture();
+        } finally {
+          if (frozen) {
+            await current
+              .exec("sudo", ["/usr/bin/fsfreeze", "--unfreeze", "/data"], { signal: AbortSignal.timeout(10_000) })
+              .catch(() => {});
+          }
+        }
+      },
+    });
+    syncBtn.textContent = "Synced";
+    window.setTimeout(() => {
+      if (!syncingOverlay) syncBtn.textContent = "Sync";
+    }, 2400);
     if (notify) {
       if (blocksSynced > 0) {
         const kb = Math.max(4, Math.round(bytesSynced / 1024));
@@ -259,11 +317,47 @@ async function syncOverlayNow(notify: boolean) {
       }
     }
   } catch (error) {
+    syncBtn.textContent = "Sync";
     if (notify) toast(`Sync failed: ${error instanceof Error ? error.message : String(error)}`, "error");
   } finally {
     syncingOverlay = false;
     syncBtn.disabled = false;
   }
+}
+
+function sanitizeFilename(name: string): string {
+  const base = name.split(/[/\\]/).pop() ?? "";
+  const cleaned = base.replace(/[^a-zA-Z0-9._ -]/g, "_").replace(/^\.+/, "").trim().slice(0, 128);
+  return cleaned || `upload-${Date.now()}.bin`;
+}
+
+async function uploadFilesToDesktop(files: FileList | File[]) {
+  const list = Array.from(files);
+  if (!list.length || (!vm && !activeCloudConnection)) return;
+  for (const file of list) {
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast(`${file.name} exceeds the 25 MiB upload limit`, "error");
+      continue;
+    }
+    const safeName = sanitizeFilename(file.name);
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (hostedHandle && activeCloudConnection) {
+        await activeCloudConnection.uploadFile(safeName, bytes);
+      } else if (vm) {
+        const res = await vm.exec(
+          "sh",
+          ["-c", 'mkdir -p "$HOME/Downloads" && cat > "$HOME/Downloads/$1"', "kerndesk-upload", safeName],
+          { input: bytes, signal: AbortSignal.timeout(30_000) }
+        );
+        if (res.exitCode !== 0) throw new Error(res.stderr.trim() || "Upload failed");
+      }
+      toast(`Uploaded ${safeName} → ~/Downloads`, "success");
+    } catch (error) {
+      toast(`Upload failed (${safeName}): ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  }
+  canvas.focus();
 }
 
 function report(error: unknown) {
@@ -337,9 +431,17 @@ function populateThemeSelect(currentTheme: string, themes: string[]) {
       .split("-")
       .map(part => (part ? part[0].toUpperCase() + part.slice(1) : ""))
       .join(" ");
-  themeSelect.innerHTML = themes
-    .map(t => `<option value="${t}" ${t === currentTheme ? "selected" : ""}>${formatName(t)}</option>`)
-    .join("");
+  const validThemes = themes.filter(t => THEME_NAME_RE.test(t));
+  if (!validThemes.length) return;
+  themeSelect.replaceChildren(
+    ...validThemes.map(t => {
+      const opt = document.createElement("option");
+      opt.value = t;
+      opt.textContent = formatName(t);
+      opt.selected = t === currentTheme;
+      return opt;
+    })
+  );
 }
 
 const LOCAL_APP_CMDS: Record<OmarchyAppAction, string> = {
@@ -504,9 +606,13 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
   });
   const current = guest.vm;
   vm = current;
+  terminalConnectedVm = undefined;
   audioOut = guest.audio;
+  const syncer = connection && guest.cloudOverlayStore ? new CloudOverlaySyncer() : undefined;
   activeCloudConnection = connection;
   activeCloudOverlayStore = guest.cloudOverlayStore;
+  activeOverlaySyncer = syncer;
+  activeProfile = profile;
   fxFull = false;
   fxBtn.textContent = "FX: Fast";
   const heartbeat = connection?.heartbeat(error => {
@@ -540,7 +646,8 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
         diskError ||
         `Desktop running locally · ${guest.backend === "server" ? "Cloudron" : guest.backend === "opfs" ? "OPFS" : "IndexedDB"} storage`;
       const gpuLabel = guest.isSoftwareGpu ? "Software GPU" : "WebGL2";
-      hudTransport.textContent = `${guest.cpus}c SMP · ${gpuLabel} · ${elapsed}s`;
+      const cpuLabel = guest.cpus > 1 ? `${guest.cpus}c SMP` : "1c UP";
+      hudTransport.textContent = `${cpuLabel} · ${gpuLabel} · ${elapsed}s`;
       probeBtn.disabled = false;
       setRunningControls(true, isOmarchy, true);
       void applyLocalKeyboardLayout(current, profile, currentLayout, false);
@@ -621,9 +728,8 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
         }
       }
     };
-    void terminal.connect(current).catch(error => {
-      if (!shuttingDown && vm === current) terminal.line(String(error));
-    });
+    // Only spawn the interactive console PTY eagerly if the terminal drawer is already open.
+    if (!panel.hidden) ensureTerminalConnected();
     const desktopEnd = Promise.all([readDesktop(), terminal.read(desktop.stderr), desktop.ended]);
     try {
       await Promise.race([current.exited, desktopEnd, readinessFailure]);
@@ -642,10 +748,10 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
     detachDisplay?.();
     if (!shuttingDown) await current.stop();
     else await current.exited;
-    if (connection && guest.cloudOverlayStore) {
+    if (connection && guest.cloudOverlayStore && syncer) {
       try {
         if (shuttingDown) statusEl.textContent = "Syncing modified disk blocks to Cloudron…";
-        await syncCloudOverlay(guest.cloudOverlayStore, connection, { clearAfterSync: shuttingDown });
+        await syncer.sync(guest.cloudOverlayStore, connection, { clearAfterSync: shuttingDown });
       } catch (error) {
         diskError = `Cloudron disk sync failed: ${error instanceof Error ? error.message : String(error)}`;
         report(diskError);
@@ -658,12 +764,16 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
     heartbeat?.();
     activeCloudConnection = undefined;
     activeCloudOverlayStore = undefined;
+    activeOverlaySyncer = undefined;
+    activeProfile = undefined;
+    terminalConnectedVm = undefined;
     audioOut = undefined;
   }
 }
 
 async function runHostedDesktop(connection: DesktopConnection) {
   setState("booting");
+  activeCloudConnection = connection;
   startBootTimer();
   setBootStep(
     connection.reconnected ? "desktop" : "wayland",
@@ -739,6 +849,7 @@ async function runHostedDesktop(connection: DesktopConnection) {
     handle?.detach();
     hostedHandle = undefined;
     stopHosted = undefined;
+    activeCloudConnection = undefined;
   }
 }
 
@@ -865,13 +976,6 @@ probeBtn.onclick = () =>
     }
   });
 
-omarchyDock.querySelectorAll<HTMLButtonElement>(".dock-btn").forEach(btn => {
-  btn.onclick = () => {
-    const app = btn.dataset.app as OmarchyAppAction | undefined;
-    if (app) void launchOmarchyApp(app);
-  };
-});
-
 floatingDock.querySelectorAll<HTMLButtonElement>(".fdock-btn[data-app]").forEach(btn => {
   btn.onclick = () => {
     const app = btn.dataset.app as OmarchyAppAction | undefined;
@@ -945,6 +1049,52 @@ syncBtn.onclick = () => {
   canvas.focus();
 };
 
+uploadBtn.onclick = () => {
+  uploadInput.value = "";
+  uploadInput.click();
+};
+
+uploadInput.onchange = () => {
+  if (uploadInput.files?.length) void uploadFilesToDesktop(uploadInput.files);
+};
+
+// Drag & Drop files directly onto the desktop canvas -> ~/Downloads
+let dragDepth = 0;
+const isFileDrag = (event: DragEvent) => Boolean(event.dataTransfer?.types?.includes("Files"));
+stage.addEventListener("dragenter", event => {
+  if (!active || !isFileDrag(event)) return;
+  event.preventDefault();
+  dragDepth += 1;
+  dropOverlay.hidden = false;
+});
+stage.addEventListener("dragover", event => {
+  if (!active || !isFileDrag(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+});
+stage.addEventListener("dragleave", event => {
+  if (!isFileDrag(event)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dropOverlay.hidden = true;
+});
+stage.addEventListener("drop", event => {
+  if (!active || !isFileDrag(event)) return;
+  event.preventDefault();
+  dragDepth = 0;
+  dropOverlay.hidden = true;
+  if (event.dataTransfer?.files?.length) {
+    void uploadFilesToDesktop(event.dataTransfer.files);
+  }
+});
+
+// Warn before accidentally closing a tab with a running local browser desktop.
+window.addEventListener("beforeunload", event => {
+  if (active && !shuttingDown && runtime.mode === "browser") {
+    event.preventDefault();
+    event.returnValue = "";
+  }
+});
+
 fxBtn.onclick = () => {
   const current = vm;
   if (!current) return;
@@ -975,7 +1125,7 @@ kbdSelect.onchange = () => {
 
 themeSelect.onchange = () => {
   const theme = themeSelect.value;
-  if (!theme) return;
+  if (!THEME_NAME_RE.test(theme)) return;
   if (hostedHandle) {
     hostedHandle.setTheme(theme);
   } else if (vm) {

@@ -89,17 +89,90 @@ export function attachDesktopWebSockets(server: Server, opts: DesktopWebSocketOp
   };
 }
 
+export const TILE_SIZE = 64;
+const MAX_CONTROL_QUEUE = 6;
+
+export function hashTileU32(
+  pixels: Uint32Array,
+  stride: number,
+  x0: number,
+  y0: number,
+  tw: number,
+  th: number
+): number {
+  let h = 0x811c9dc5;
+  for (let y = y0; y < y0 + th; y++) {
+    let idx = y * stride + x0;
+    const end = idx + tw;
+    for (; idx < end; idx++) {
+      h ^= pixels[idx];
+      h = Math.imul(h, 0x01000193);
+    }
+  }
+  return h >>> 0;
+}
+
+export function packDirtyTiles(
+  rgba: Buffer,
+  width: number,
+  tiles: Array<{ x: number; y: number; w: number; h: number }>
+): Buffer {
+  let totalBytes = 0;
+  for (const t of tiles) totalBytes += 8 + t.w * t.h * 4;
+  const out = Buffer.allocUnsafe(totalBytes);
+  let pos = 0;
+  const rowStride = width * 4;
+  for (const t of tiles) {
+    out.writeUInt16LE(t.x, pos);
+    out.writeUInt16LE(t.y, pos + 2);
+    out.writeUInt16LE(t.w, pos + 4);
+    out.writeUInt16LE(t.h, pos + 6);
+    pos += 8;
+    const tileRowBytes = t.w * 4;
+    for (let row = 0; row < t.h; row++) {
+      const srcStart = (t.y + row) * rowStride + t.x * 4;
+      rgba.copy(out, pos, srcStart, srcStart + tileRowBytes);
+      pos += tileRowBytes;
+    }
+  }
+  return out;
+}
+
 function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string, token: string) {
   let lastSeq = -1;
   let lastW = 0;
   let lastH = 0;
-  let lastRaw: Buffer | null = null;
+  let prevHashes: Uint32Array | null = null;
   let wasReady = false;
   let pumping = false;
   let closed = false;
   let unchangedCount = 0;
   let lastKeyAt = 0;
+  let pendingPull = true;
   let frameTimer: NodeJS.Timeout | null = null;
+
+  // Serialize guest control commands (setTheme, launchApp, clipboard, etc.) with a bounded queue
+  // so rapid clicks cannot spawn unbounded parallel shells inside the VM.
+  const controlQueue: Array<() => Promise<void>> = [];
+  let runningControl = false;
+  const enqueueControl = (task: () => Promise<void>) => {
+    if (closed || controlQueue.length >= MAX_CONTROL_QUEUE) return false;
+    controlQueue.push(task);
+    if (!runningControl) {
+      runningControl = true;
+      void (async () => {
+        try {
+          while (!closed && controlQueue.length > 0) {
+            const next = controlQueue.shift()!;
+            await next().catch(() => {});
+          }
+        } finally {
+          runningControl = false;
+        }
+      })();
+    }
+    return true;
+  };
 
   const sendJson = (payload: unknown) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
@@ -117,11 +190,19 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
     frameTimer = setTimeout(tickFrame, delayMs);
   };
 
+  const bumpActivity = (pullFrame = true) => {
+    unchangedCount = 0;
+    if (pullFrame) pendingPull = true;
+    if (!pumping && !closed && ws.readyState === ws.OPEN) {
+      scheduleFrame(33);
+    }
+  };
+
   const tickFrame = () => {
     frameTimer = null;
     if (closed || ws.readyState !== ws.OPEN) return;
     if (pumping || ws.bufferedAmount > 2 * 1024 * 1024) {
-      scheduleFrame(150);
+      scheduleFrame(120);
       return;
     }
     const hosted = disks.peekHosted(owner, token);
@@ -137,22 +218,28 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
     }
     const vm = hosted.vm;
     if (!hosted.ready || !vm) {
-      scheduleFrame(350);
+      scheduleFrame(300);
       return;
     }
 
     // Briefly yield during rapid keystrokes on software llvmpipe, then refresh quickly.
     const now = Date.now();
-    if (wasReady && now - lastKeyAt < 50) {
-      scheduleFrame(45);
+    if (wasReady && now - lastKeyAt < 40) {
+      scheduleFrame(35);
       return;
     }
 
     const seq = vm.frameSeq;
     if (wasReady && seq === lastSeq) {
-      unchangedCount = Math.min(unchangedCount + 1, 8);
-      vm.requestFrame();
-      scheduleFrame(Math.min(350, 60 + unchangedCount * 40));
+      if (pendingPull) {
+        pendingPull = false;
+        vm.requestFrame();
+        scheduleFrame(45);
+        return;
+      }
+      unchangedCount = Math.min(unchangedCount + 1, 10);
+      // Avoid spinning the guest worker with vm.requestFrame() while completely idle.
+      scheduleFrame(Math.min(500, 70 + unchangedCount * 45));
       return;
     }
 
@@ -161,10 +248,10 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       if (wasReady) {
         wasReady = false;
         lastSeq = -1;
-        lastRaw = null;
+        prevHashes = null;
         sendIdle();
       }
-      scheduleFrame(250);
+      scheduleFrame(220);
       return;
     }
     if (!wasReady) {
@@ -172,37 +259,82 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       sendJson({ type: "ready", bootMs: hosted.bootMs, width: frame.width, height: frame.height });
     }
     lastSeq = seq;
+    pendingPull = false;
+
+    const { width, height } = frame;
     const rawBytes = Buffer.from(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
-    if (lastRaw && frame.width === lastW && frame.height === lastH && Buffer.compare(rawBytes, lastRaw) === 0) {
-      unchangedCount = Math.min(unchangedCount + 1, 8);
-      scheduleFrame(Math.min(400, 80 + unchangedCount * 45));
+    const cols = Math.ceil(width / TILE_SIZE);
+    const rows = Math.ceil(height / TILE_SIZE);
+    const totalTiles = cols * rows;
+    const resized = !prevHashes || width !== lastW || height !== lastH || prevHashes.length !== totalTiles;
+    const nextHashes = new Uint32Array(totalTiles);
+    const dirtyTiles: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+    const alignedPixels =
+      (frame.data.byteOffset & 3) === 0
+        ? new Uint32Array(frame.data.buffer, frame.data.byteOffset, width * height)
+        : new Uint32Array(Buffer.from(rawBytes).buffer, 0, width * height);
+
+    let tileIdx = 0;
+    for (let ty = 0; ty < rows; ty++) {
+      const y = ty * TILE_SIZE;
+      const th = Math.min(TILE_SIZE, height - y);
+      for (let tx = 0; tx < cols; tx++) {
+        const x = tx * TILE_SIZE;
+        const tw = Math.min(TILE_SIZE, width - x);
+        const h = hashTileU32(alignedPixels, width, x, y, tw, th);
+        nextHashes[tileIdx] = h;
+        if (resized || prevHashes![tileIdx] !== h) {
+          dirtyTiles.push({ x, y, w: tw, h: th });
+        }
+        tileIdx++;
+      }
+    }
+
+    if (dirtyTiles.length === 0) {
+      unchangedCount = Math.min(unchangedCount + 1, 10);
+      scheduleFrame(Math.min(500, 80 + unchangedCount * 45));
       return;
     }
 
     unchangedCount = 0;
     pumping = true;
-    const copy = Buffer.from(rawBytes);
-    void deflateRawAsync(copy, { level: 1 })
+
+    const sendFull = resized || dirtyTiles.length > Math.floor(totalTiles * 0.6);
+    const payloadToCompress = sendFull ? Buffer.from(rawBytes) : packDirtyTiles(rawBytes, width, dirtyTiles);
+    const tileCount = dirtyTiles.length;
+
+    void deflateRawAsync(payloadToCompress, { level: 1 })
       .then(compressed => {
         if (closed || ws.readyState !== ws.OPEN) return;
-        lastRaw = copy;
-        lastW = frame.width;
-        lastH = frame.height;
-        const pkt = Buffer.allocUnsafe(5 + compressed.byteLength);
-        pkt[0] = 0x01;
-        pkt.writeUInt16LE(frame.width, 1);
-        pkt.writeUInt16LE(frame.height, 3);
-        compressed.copy(pkt, 5);
-        ws.send(pkt, { binary: true });
+        prevHashes = nextHashes;
+        lastW = width;
+        lastH = height;
+        if (sendFull) {
+          const pkt = Buffer.allocUnsafe(5 + compressed.byteLength);
+          pkt[0] = 0x01;
+          pkt.writeUInt16LE(width, 1);
+          pkt.writeUInt16LE(height, 3);
+          compressed.copy(pkt, 5);
+          ws.send(pkt, { binary: true });
+        } else {
+          const pkt = Buffer.allocUnsafe(7 + compressed.byteLength);
+          pkt[0] = 0x03;
+          pkt.writeUInt16LE(width, 1);
+          pkt.writeUInt16LE(height, 3);
+          pkt.writeUInt16LE(tileCount, 5);
+          compressed.copy(pkt, 7);
+          ws.send(pkt, { binary: true });
+        }
       })
       .catch(() => {})
       .finally(() => {
         pumping = false;
-        scheduleFrame(45);
+        scheduleFrame(33);
       });
   };
 
-  scheduleFrame(200);
+  scheduleFrame(180);
 
   const statsTimer = setInterval(() => {
     const hosted = disks.peekHosted(owner, token);
@@ -228,13 +360,19 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       sendJson({ type: "pong" });
       return;
     }
+    if (type === "requestFullFrame") {
+      lastSeq = -1;
+      prevHashes = null;
+      bumpActivity(true);
+      return;
+    }
     if (type === "key" && ev && hosted.ready) {
       const code = msg.code;
       const down = msg.down;
       if (typeof code === "number" && Number.isInteger(code) && code >= 1 && code <= 255 && typeof down === "boolean") {
         lastKeyAt = Date.now();
-        unchangedCount = 0;
         ev.key(code, down);
+        bumpActivity(true);
       }
       return;
     }
@@ -242,8 +380,8 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       const x = msg.x;
       const y = msg.y;
       if (typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y)) {
-        unchangedCount = 0;
         ev.moveTo(Math.max(0, Math.min(1, x)), Math.max(0, Math.min(1, y)));
+        bumpActivity(true);
       }
       return;
     }
@@ -251,8 +389,8 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       const code = msg.code;
       const down = msg.down;
       if (typeof code === "number" && VALID_BUTTONS.has(code) && typeof down === "boolean") {
-        unchangedCount = 0;
         ev.tabletButton(code, down);
+        bumpActivity(true);
       }
       return;
     }
@@ -260,6 +398,7 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       const clicks = msg.clicks;
       if (typeof clicks === "number" && Number.isFinite(clicks)) {
         ev.tabletWheel(Math.max(-10, Math.min(10, Math.round(clicks))));
+        bumpActivity(true);
       }
       return;
     }
@@ -274,66 +413,73 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
         const applied = hosted.resizeDisplay(width, height);
         if (applied) {
           lastSeq = -1;
-          lastRaw = null;
+          prevHashes = null;
           sendJson({ type: "resized", ...applied });
+          bumpActivity(true);
         }
       }
       return;
     }
     if (type === "setLayout" && isValidKeyboardLayout(msg.layout) && hosted.ready) {
       const layout = msg.layout;
-      void hosted
-        .setKeyboardLayout(layout)
-        .then(ok => sendJson({ type: "layoutResult", ok, layout }))
-        .catch(() => sendJson({ type: "layoutResult", ok: false, layout }));
+      enqueueControl(async () => {
+        const ok = await hosted.setKeyboardLayout(layout).catch(() => false);
+        sendJson({ type: "layoutResult", ok, layout });
+      });
       return;
     }
     if (type === "clipboardSet" && typeof msg.text === "string" && hosted.ready) {
       const text = msg.text.slice(0, 256 * 1024);
       const paste = msg.paste === true;
-      void hosted
-        .setClipboard(text, paste)
-        .then(ok => sendJson({ type: "clipboardSetResult", ok, length: text.length }))
-        .catch(() => sendJson({ type: "clipboardSetResult", ok: false }));
+      enqueueControl(async () => {
+        const ok = await hosted.setClipboard(text, paste).catch(() => false);
+        sendJson({ type: "clipboardSetResult", ok, length: text.length });
+        if (paste) bumpActivity(true);
+      });
       return;
     }
     if (type === "clipboardGet" && hosted.ready) {
-      void hosted
-        .getClipboard()
-        .then(text => sendJson({ type: "clipboardData", ok: true, text }))
-        .catch(() => sendJson({ type: "clipboardData", ok: false, text: "" }));
+      enqueueControl(async () => {
+        const text = await hosted.getClipboard().catch(() => null);
+        sendJson({ type: "clipboardData", ok: text !== null, text: text ?? "" });
+      });
       return;
     }
     if (type === "launchApp" && isValidAppAction(msg.app) && hosted.ready) {
       const app = msg.app;
-      void hosted
-        .launchApp(app)
-        .then(ok => sendJson({ type: "launchResult", ok, app }))
-        .catch(() => sendJson({ type: "launchResult", ok: false, app }));
+      enqueueControl(async () => {
+        const ok = await hosted.launchApp(app).catch(() => false);
+        sendJson({ type: "launchResult", ok, app });
+        bumpActivity(true);
+      });
       return;
     }
     if (type === "listThemes" && hosted.ready) {
-      void hosted
-        .listThemes()
-        .then(result => sendJson({ type: "themes", ...result }))
-        .catch(() => sendJson({ type: "themes", current: "tokyo-night", themes: ["tokyo-night"] }));
+      enqueueControl(async () => {
+        const result = await hosted
+          .listThemes()
+          .catch(() => ({ current: "tokyo-night", themes: ["tokyo-night"] }));
+        sendJson({ type: "themes", ...result });
+      });
       return;
     }
     if (type === "setTheme" && typeof msg.theme === "string" && hosted.ready) {
       const theme = msg.theme;
-      void hosted
-        .setTheme(theme)
-        .then(ok => {
+      enqueueControl(async () => {
+        const ok = await hosted.setTheme(theme).catch(() => false);
+        if (ok) {
           lastSeq = -1;
-          lastRaw = null;
-          sendJson({ type: "themeResult", ok, theme });
-        })
-        .catch(() => sendJson({ type: "themeResult", ok: false, theme }));
+          prevHashes = null;
+          bumpActivity(true);
+        }
+        sendJson({ type: "themeResult", ok, theme });
+      });
     }
   });
 
   ws.on("close", () => {
     closed = true;
+    controlQueue.length = 0;
     if (frameTimer) clearTimeout(frameTimer);
     clearInterval(statsTimer);
     disks.peekHosted(owner, token)?.vm?.evdev?.releaseAll();

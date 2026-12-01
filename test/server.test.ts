@@ -4,9 +4,13 @@ import { once } from "node:events";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { hkdfSync } from "node:crypto";
 import { WebSocket } from "ws";
+import { SignJWT } from "jose";
 import { createApp } from "../src/server/app.js";
 import { cloudronConfig } from "../src/server/auth.js";
+import { sanitizeUploadFilename } from "../src/server/desktop-runtime.js";
+import { hashTileU32, packDirtyTiles } from "../src/server/desktop-ws.js";
 import { mirrorUrl } from "../src/server/mirror.js";
 import { ManagedDisks } from "../src/server/managed-disks.js";
 import { restoreBackup } from "../src/server/cloudron-backup.js";
@@ -233,7 +237,7 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
   }
 });
 
-test("SafeWispServer blocks private, loopback, metadata, NAT64, and Cloudron IP ranges", () => {
+test("SafeWispServer blocks private, loopback, metadata, NAT64, Teredo, documentation, and Cloudron IP ranges", () => {
   for (const blocked of [
     "0.0.0.0",
     "127.0.0.1",
@@ -243,6 +247,8 @@ test("SafeWispServer blocks private, loopback, metadata, NAT64, and Cloudron IP 
     "172.16.0.10",
     "172.18.0.1",
     "192.168.1.1",
+    "198.51.100.1",
+    "203.0.113.1",
     "224.0.0.1",
     "::1",
     "::",
@@ -250,6 +256,8 @@ test("SafeWispServer blocks private, loopback, metadata, NAT64, and Cloudron IP 
     "::ffff:169.254.169.254",
     "64:ff9b::10.0.0.1",
     "2002:7f00:0001::1",
+    "2001:0000:4136:e378::1",
+    "2001:db8::1",
     "fc00::1",
     "fd12:3456::1",
     "fe80::1",
@@ -261,7 +269,7 @@ test("SafeWispServer blocks private, loopback, metadata, NAT64, and Cloudron IP 
   }
 });
 
-test("WebSocket Wisp relay enforces Origin and session authentication and completes Wisp handshake", async () => {
+test("WebSocket Wisp relay enforces Origin, session auth, Wisp handshake, and SMTP port 25 block", async () => {
   const wisp = new SafeWispServer({ allowPrivateNetwork: false });
   await wisp.start();
   const webRoot = await mkdtemp(join(tmpdir(), "kerndesk-ws-test-"));
@@ -287,6 +295,20 @@ test("WebSocket Wisp relay enforces Origin and session authentication and comple
     const [firstMsg] = await once(goodWs, "message") as [Buffer];
     assert.equal(firstMsg[0], 0x03);
     assert.equal(firstMsg.readUInt32LE(1), 0);
+
+    // Outbound TCP to port 25 (SMTP) must be rejected with CLOSE_REASON_BLOCKED (0x48)
+    const hostBytes = Buffer.from("1.1.1.1", "utf8");
+    const connectPkt = Buffer.alloc(5 + 3 + hostBytes.length);
+    connectPkt[0] = 0x01; // PACKET_CONNECT
+    connectPkt.writeUInt32LE(7, 1); // streamId = 7
+    connectPkt[5] = 0x01; // TCP
+    connectPkt.writeUInt16LE(25, 6); // port 25
+    hostBytes.copy(connectPkt, 8);
+    goodWs.send(connectPkt);
+    const [closeMsg] = await once(goodWs, "message") as [Buffer];
+    assert.equal(closeMsg[0], 0x04); // PACKET_CLOSE
+    assert.equal(closeMsg.readUInt32LE(1), 7);
+    assert.equal(closeMsg[5], 0x48); // CLOSE_REASON_BLOCKED
     goodWs.close();
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
@@ -295,7 +317,7 @@ test("WebSocket Wisp relay enforces Origin and session authentication and comple
   }
 });
 
-test("browser disk-image endpoint enforces active lease and serves HTTP 206 Range with ETag", async () => {
+test("browser disk-image enforces strict lease token and atomic staged sync commits cleanly", async () => {
   const root = await mkdtemp(join(tmpdir(), "kerndesk-range-test-"));
   const image = join(root, "omarchy.erofs");
   await writeFile(image, "stub-image");
@@ -322,26 +344,94 @@ test("browser disk-image endpoint enforces active lease and serves HTTP 206 Rang
     assert(size > 4096);
     assert.match(etag, /^"kd-/);
 
-    // Write a marker block via PUT /disk and read it back via GET /disk-image Range
-    const block = new Uint8Array(4096);
-    block.set(new TextEncoder().encode("KERNDESK_SMP_OK"), 0);
-    const put = await fetch(`${base}/api/desktop/disk?offset=0&length=4096`, {
-      method: "PUT",
-      headers: { Origin: base, "X-KernDesk-Lease": token, "Content-Type": "application/octet-stream" },
-      body: block,
-    });
-    assert.equal(put.status, 204);
+    // Missing or wrong lease token on /disk-image must be rejected with 409
+    assert.equal((await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } })).status, 409);
+    assert.equal(
+      (await fetch(`${base}/api/desktop/disk-image?lease=wrong-token`, { headers: { Range: "bytes=0-4095" } })).status,
+      409
+    );
 
-    const rangeRes = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } });
+    // Stage a chunk via atomic sync, then abort: disk must remain untouched
+    const abortedBegin = await fetch(`${base}/api/desktop/sync/begin`, {
+      method: "POST",
+      headers: { Origin: base, "X-KernDesk-Lease": token },
+    });
+    assert.equal(abortedBegin.status, 201);
+    const { syncId: abortedId } = (await abortedBegin.json()) as { syncId: string };
+    const scratch = new Uint8Array(4096);
+    scratch.set(new TextEncoder().encode("ABORTED_SHOULD_NOT_WRITE"), 0);
+    assert.equal(
+      (
+        await fetch(`${base}/api/desktop/sync/${abortedId}?offset=0&length=4096`, {
+          method: "PUT",
+          headers: { Origin: base, "X-KernDesk-Lease": token, "Content-Type": "application/octet-stream" },
+          body: scratch,
+        })
+      ).status,
+      204
+    );
+    assert.equal(
+      (
+        await fetch(`${base}/api/desktop/sync/${abortedId}`, {
+          method: "DELETE",
+          headers: { Origin: base, "X-KernDesk-Lease": token },
+        })
+      ).status,
+      204
+    );
+    const preCommitBytes = new Uint8Array(
+      await (
+        await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
+          headers: { Range: "bytes=0-4095" },
+        })
+      ).arrayBuffer()
+    );
+    assert.notEqual(new TextDecoder().decode(preCommitBytes.subarray(0, 24)), "ABORTED_SHOULD_NOT_WRITE");
+
+    // Stage and commit marker block atomically
+    const beginRes = await fetch(`${base}/api/desktop/sync/begin`, {
+      method: "POST",
+      headers: { Origin: base, "X-KernDesk-Lease": token },
+    });
+    assert.equal(beginRes.status, 201);
+    const { syncId } = (await beginRes.json()) as { syncId: string };
+    const block = new Uint8Array(4096);
+    block.set(new TextEncoder().encode("KERNDESK_ATOMIC"), 0);
+    assert.equal(
+      (
+        await fetch(`${base}/api/desktop/sync/${syncId}?offset=0&length=4096`, {
+          method: "PUT",
+          headers: { Origin: base, "X-KernDesk-Lease": token, "Content-Type": "application/octet-stream" },
+          body: block,
+        })
+      ).status,
+      204
+    );
+    const commitRes = await fetch(`${base}/api/desktop/sync/${syncId}/commit`, {
+      method: "POST",
+      headers: { Origin: base, "X-KernDesk-Lease": token },
+    });
+    assert.equal(commitRes.status, 200);
+    const commitBody = (await commitRes.json()) as { extents: number; bytes: number; generation: number };
+    assert.equal(commitBody.extents, 1);
+    assert.equal(commitBody.bytes, 4096);
+    assert.equal(commitBody.generation, 1);
+
+    // Read committed marker back via lease-scoped HTTP 206 Range
+    const rangeRes = await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
+      headers: { Range: "bytes=0-4095" },
+    });
     assert.equal(rangeRes.status, 206);
     assert.equal(rangeRes.headers.get("content-range"), `bytes 0-4095/${size}`);
     assert.equal(rangeRes.headers.get("etag"), etag);
     const got = new Uint8Array(await rangeRes.arrayBuffer());
     assert.equal(got.length, 4096);
-    assert.equal(new TextDecoder().decode(got.subarray(0, 15)), "KERNDESK_SMP_OK");
+    assert.equal(new TextDecoder().decode(got.subarray(0, 15)), "KERNDESK_ATOMIC");
 
     // Out-of-bounds range -> 416
-    const oob = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: `bytes=${size}-${size + 10}` } });
+    const oob = await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
+      headers: { Range: `bytes=${size}-${size + 10}` },
+    });
     assert.equal(oob.status, 416);
 
     // Release lease -> subsequent disk-image read fails with 409
@@ -350,7 +440,9 @@ test("browser disk-image endpoint enforces active lease and serves HTTP 206 Rang
       headers: { Origin: base, "X-KernDesk-Lease": token },
     });
     assert.equal(closeRes.status, 200);
-    const afterClose = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } });
+    const afterClose = await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
+      headers: { Range: "bytes=0-4095" },
+    });
     assert.equal(afterClose.status, 409);
   } finally {
     await disks.close();
@@ -358,5 +450,89 @@ test("browser disk-image endpoint enforces active lease and serves HTTP 206 Rang
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("dirty-tile FNV-1a hashing detects pixel changes and packs exact tile rectangles", () => {
+  const width = 128;
+  const height = 128;
+  const rgba = Buffer.alloc(width * height * 4, 0x11);
+  const pixels = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height);
+  const h0Before = hashTileU32(pixels, width, 0, 0, 64, 64);
+  const h1Before = hashTileU32(pixels, width, 64, 0, 64, 64);
+
+  // Mutate a single pixel in tile (64, 0)
+  const targetOffset = (5 * width + 70) * 4;
+  rgba[targetOffset] = 0xaa;
+  rgba[targetOffset + 1] = 0xbb;
+  rgba[targetOffset + 2] = 0xcc;
+  rgba[targetOffset + 3] = 0xff;
+
+  assert.equal(hashTileU32(pixels, width, 0, 0, 64, 64), h0Before);
+  assert.notEqual(hashTileU32(pixels, width, 64, 0, 64, 64), h1Before);
+
+  const packed = packDirtyTiles(rgba, width, [{ x: 64, y: 0, w: 64, h: 64 }]);
+  assert.equal(packed.length, 8 + 64 * 64 * 4);
+  assert.equal(packed.readUInt16LE(0), 64);
+  assert.equal(packed.readUInt16LE(2), 0);
+  assert.equal(packed.readUInt16LE(4), 64);
+  assert.equal(packed.readUInt16LE(6), 64);
+  // Check mutated pixel at (x=6, y=5) inside packed tile
+  const tilePix = 8 + (5 * 64 + 6) * 4;
+  assert.deepEqual([...packed.subarray(tilePix, tilePix + 4)], [0xaa, 0xbb, 0xcc, 0xff]);
+});
+
+test("sanitizeUploadFilename strips path traversal and shell metacharacters", () => {
+  assert.equal(sanitizeUploadFilename("../../etc/passwd"), "passwd");
+  assert.equal(sanitizeUploadFilename("C:\\Users\\test\\report (1).pdf"), "report _1_.pdf");
+  assert.equal(sanitizeUploadFilename(".hidden;rm -rf foo"), "hidden_rm -rf foo");
+  assert.match(sanitizeUploadFilename(".hidden;rm -rf /"), /^upload-\d+\.bin$/);
+  assert.match(sanitizeUploadFilename("..."), /^upload-\d+\.bin$/);
+});
+
+test("sliding OIDC session renewal re-issues cookie only once below half TTL", async () => {
+  const webRoot = await mkdtemp(join(tmpdir(), "kerndesk-session-"));
+  const cfg = cloudronConfig(cloudron)!;
+  const server = createApp({ webRoot, config: cfg, localMode: false }).listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const { port } = server.address() as { port: number };
+    const base = `http://127.0.0.1:${port}`;
+    const key = new Uint8Array(hkdfSync("sha256", cfg.secret, cfg.origin.origin, "kerndesk-cookie-v1", 32));
+    const fields = { storageId: "a".repeat(64), name: "Alice" };
+
+    // Fresh cookie (7h remaining > 4h threshold): should NOT emit Set-Cookie
+    const freshJwt = await new SignJWT(fields)
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuer(cfg.origin.origin)
+      .setAudience("session")
+      .setIssuedAt()
+      .setExpirationTime("7h")
+      .sign(key);
+    const freshRes = await fetch(`${base}/api/session`, {
+      headers: { Cookie: `__Host-kerndesk-session=${freshJwt}` },
+    });
+    assert.equal(freshRes.status, 200);
+    assert.equal(freshRes.headers.get("set-cookie"), null);
+
+    // Aging cookie (2h remaining < 4h threshold): MUST re-issue renewed 8h cookie
+    const agingJwt = await new SignJWT(fields)
+      .setProtectedHeader({ alg: "HS256" })
+      .setIssuer(cfg.origin.origin)
+      .setAudience("session")
+      .setIssuedAt()
+      .setExpirationTime("2h")
+      .sign(key);
+    const agingRes = await fetch(`${base}/api/session`, {
+      headers: { Cookie: `__Host-kerndesk-session=${agingJwt}` },
+    });
+    assert.equal(agingRes.status, 200);
+    const renewed = agingRes.headers.get("set-cookie") ?? "";
+    assert.match(renewed, /__Host-kerndesk-session=/);
+    assert.match(renewed, /Max-Age=28800/);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
+    await rm(webRoot, { recursive: true, force: true });
+  }
+});
+
 
 

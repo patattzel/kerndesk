@@ -30,6 +30,9 @@ function cookie(req: Request, name: string): string | undefined {
   return req.headers.cookie?.split(/;\s*/).find(field => field.startsWith(name + "="))?.slice(name.length + 1);
 }
 
+const SESSION_TTL_SECONDS = 8 * 3600;
+const SESSION_REFRESH_THRESHOLD_SECONDS = 4 * 3600;
+
 export function createAuth(config: AuthConfig | null, localMode: boolean) {
   const router = Router();
   if (!config && !localMode) throw new Error("Configure Cloudron OIDC or explicitly enable KERNDESK_LOCAL=1.");
@@ -37,7 +40,11 @@ export function createAuth(config: AuthConfig | null, localMode: boolean) {
     router.get("/api/session", (_req, res) => {
       res.set("Cache-Control", "no-store").json(localSession);
     });
-    return { router, readSession: async () => localSession };
+    return {
+      router,
+      readSession: async () => localSession,
+      refreshSession: async (_req: Request, _res: Response) => {},
+    };
   }
 
   const { origin, issuer, clientId, secret } = config;
@@ -76,10 +83,23 @@ export function createAuth(config: AuthConfig | null, localMode: boolean) {
     return { storageId: payload.storageId, name: payload.name, sso: true };
   }
 
+  async function refreshSession(req: Request, res: Response): Promise<void> {
+    const payload = await verify(req, "session", sessionCookie);
+    if (typeof payload?.storageId !== "string" || typeof payload?.name !== "string" || typeof payload.exp !== "number") return;
+    const remaining = payload.exp - Math.floor(Date.now() / 1000);
+    if (remaining > SESSION_REFRESH_THRESHOLD_SECONDS) return;
+    res.cookie(
+      sessionCookie,
+      await sign("session", { storageId: payload.storageId, name: payload.name }, `${SESSION_TTL_SECONDS}s`),
+      { ...cookieOptions, maxAge: SESSION_TTL_SECONDS * 1000 }
+    );
+  }
+
   router.get("/api/session", async (req, res) => {
     res.set("Cache-Control", "no-store");
     const session = await readSession(req);
     if (!session) return res.sendStatus(401);
+    await refreshSession(req, res);
     return res.json(session);
   });
 
@@ -124,8 +144,11 @@ export function createAuth(config: AuthConfig | null, localMode: boolean) {
       const storageId = createHash("sha256").update(JSON.stringify([claims.iss, claims.sub])).digest("hex");
       const label = [claims.preferred_username, claims.name].find(value => typeof value === "string" && value.trim());
       const name = typeof label === "string" ? label.slice(0, 100) : "Cloudron user";
-      res.cookie(sessionCookie, await sign("session", { storageId, name }, "8h"),
-        { ...cookieOptions, maxAge: 28_800_000 });
+      res.cookie(
+        sessionCookie,
+        await sign("session", { storageId, name }, `${SESSION_TTL_SECONDS}s`),
+        { ...cookieOptions, maxAge: SESSION_TTL_SECONDS * 1000 }
+      );
       return res.redirect("/");
     } catch {
       return res.status(401).send("Cloudron sign-in could not be verified.");
@@ -137,5 +160,5 @@ export function createAuth(config: AuthConfig | null, localMode: boolean) {
     res.clearCookie(sessionCookie, cookieOptions).redirect(303, "/");
   });
 
-  return { router, readSession };
+  return { router, readSession, refreshSession };
 }

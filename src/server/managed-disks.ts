@@ -13,6 +13,7 @@ export const ownerId = /^(?:[a-f0-9]{64}|local)$/;
 export const leaseLifetime = 90_000;
 export const defaultHostedIdleMs = 10 * 60_000;
 export const maxTransfer = 2 * 1024 * 1024;
+export const maxStagedSyncBytes = 512 * 1024 * 1024;
 export const diskFile = "omarchy.ext4";
 
 export type ExecutionMode = "browser" | "cloudron";
@@ -27,13 +28,24 @@ export type ManagedOptions = {
   wisp?: SafeWispServer;
 };
 
+export type StagedSync = {
+  id: string;
+  path: string;
+  handle: FileHandle;
+  extents: Array<{ diskOffset: number; stageOffset: number; length: number }>;
+  stageSize: number;
+};
+
 export type Lease = {
   token: string;
   expires: number;
   size: number;
   path: string;
+  directory: string;
   etag?: string;
+  generation: number;
   handle?: FileHandle;
+  staging?: StagedSync;
   hosted?: HostedDesktop;
 };
 
@@ -84,6 +96,14 @@ export class ManagedDisks {
     }));
   }
 
+  private async cleanupStaging(lease: Lease) {
+    const staging = lease.staging;
+    if (!staging) return;
+    lease.staging = undefined;
+    await staging.handle.close().catch(() => {});
+    await rm(staging.path, { force: true }).catch(() => {});
+  }
+
   status(owner: string) {
     if (!ownerId.test(owner)) throw new DesktopError(403, "Invalid desktop identity.");
     const lease = this.leases.get(owner);
@@ -132,7 +152,14 @@ export class ManagedDisks {
       }
       const directory = join(this.options.root, "accounts", owner);
       const path = join(directory, diskFile);
-      const lease: Lease = { token: randomBytes(32).toString("base64url"), expires: Infinity, size: 0, path };
+      const lease: Lease = {
+        token: randomBytes(32).toString("base64url"),
+        expires: Infinity,
+        size: 0,
+        path,
+        directory,
+        generation: 0,
+      };
       this.leases.set(owner, lease);
       try {
         await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -151,6 +178,13 @@ export class ManagedDisks {
             await rm(pending, { force: true });
           }
         }
+        // Clean up any orphaned staging files left by a previous server crash.
+        const entries = await readdir(directory).catch(() => []);
+        await Promise.all(
+          entries
+            .filter(name => name.startsWith(".sync-") && name.endsWith(".stage"))
+            .map(name => rm(join(directory, name), { force: true }).catch(() => {}))
+        );
         const info = await stat(path);
         lease.size = info.size;
         lease.etag = `"kd-${info.size}-${Math.floor(info.mtimeMs)}"`;
@@ -172,6 +206,7 @@ export class ManagedDisks {
         this.reaper ??= setInterval(() => void this.reap(), 20_000).unref();
         return { token: lease.token, size: lease.size, etag: lease.etag, reconnected: false, ready: false };
       } catch (error) {
+        await this.cleanupStaging(lease);
         await lease.handle?.close().catch(() => {});
         this.leases.delete(owner);
         throw error;
@@ -195,7 +230,7 @@ export class ManagedDisks {
   async withLease<T>(owner: string, token: string | undefined, action: (lease: Lease) => Promise<T>): Promise<T> {
     return this.lock(owner, async () => {
       const lease = this.leases.get(owner);
-      if (!lease || lease.token !== token || lease.expires <= Date.now()) {
+      if (!lease || !token || lease.token !== token || lease.expires <= Date.now()) {
         throw new DesktopError(409, "The desktop session expired or belongs to another device.");
       }
       lease.expires = Date.now() + this.leaseTtl();
@@ -203,14 +238,99 @@ export class ManagedDisks {
     });
   }
 
-  async withActiveBrowserLease<T>(owner: string, token: string | undefined, action: (lease: Lease) => Promise<T>): Promise<T> {
-    return this.lock(owner, async () => {
-      const lease = this.leases.get(owner);
-      if (!lease || lease.hosted || lease.expires <= Date.now() || (token && lease.token !== token)) {
-        throw new DesktopError(409, "The desktop session expired or belongs to another device.");
+  async beginSync(owner: string, token: string | undefined): Promise<{ syncId: string }> {
+    return this.withLease(owner, token, async lease => {
+      if (lease.hosted) throw new DesktopError(409, "Staged disk sync is only available in browser mode.");
+      await this.cleanupStaging(lease);
+      const id = randomBytes(16).toString("base64url");
+      const path = join(lease.directory, `.sync-${id}.stage`);
+      const handle = await open(path, "w+", 0o600);
+      lease.staging = { id, path, handle, extents: [], stageSize: 0 };
+      return { syncId: id };
+    });
+  }
+
+  async stageSyncChunk(
+    owner: string,
+    token: string | undefined,
+    syncId: string,
+    diskOffset: number,
+    data: Buffer
+  ): Promise<void> {
+    return this.withLease(owner, token, async lease => {
+      const staging = lease.staging;
+      if (!staging || staging.id !== syncId) {
+        throw new DesktopError(409, "Sync transaction is missing or expired.");
       }
-      lease.expires = Date.now() + this.leaseTtl();
-      return action(lease);
+      if (
+        diskOffset < 0 ||
+        diskOffset % 512 ||
+        data.length < 512 ||
+        data.length % 512 ||
+        data.length > maxTransfer ||
+        diskOffset + data.length > lease.size
+      ) {
+        throw new DesktopError(416, "Invalid staged disk transfer.");
+      }
+      if (staging.stageSize + data.length > maxStagedSyncBytes) {
+        await this.cleanupStaging(lease);
+        throw new DesktopError(413, "Sync transaction exceeds maximum staged size.");
+      }
+      const stageOffset = staging.stageSize;
+      let done = 0;
+      while (done < data.length) {
+        const res = await staging.handle.write(data, done, data.length - done, stageOffset + done);
+        if (!res.bytesWritten) throw new Error("Short staged sync write.");
+        done += res.bytesWritten;
+      }
+      staging.extents.push({ diskOffset, stageOffset, length: data.length });
+      staging.stageSize += data.length;
+    });
+  }
+
+  async commitSync(
+    owner: string,
+    token: string | undefined,
+    syncId: string
+  ): Promise<{ extents: number; bytes: number; generation: number }> {
+    return this.withLease(owner, token, async lease => {
+      const staging = lease.staging;
+      if (!staging || staging.id !== syncId) {
+        throw new DesktopError(409, "Sync transaction is missing or expired.");
+      }
+      try {
+        if (!lease.handle) lease.handle = await open(lease.path, "r+");
+        const scratch = Buffer.allocUnsafe(Math.min(maxTransfer, Math.max(4096, ...staging.extents.map(e => e.length))));
+        let committedBytes = 0;
+        for (const extent of staging.extents) {
+          let readDone = 0;
+          while (readDone < extent.length) {
+            const r = await staging.handle.read(scratch, readDone, extent.length - readDone, extent.stageOffset + readDone);
+            if (!r.bytesRead) throw new Error("Short staged sync read.");
+            readDone += r.bytesRead;
+          }
+          let writeDone = 0;
+          while (writeDone < extent.length) {
+            const w = await lease.handle.write(scratch, writeDone, extent.length - writeDone, extent.diskOffset + writeDone);
+            if (!w.bytesWritten) throw new Error("Short disk commit write.");
+            writeDone += w.bytesWritten;
+          }
+          committedBytes += extent.length;
+        }
+        if (committedBytes > 0) {
+          await lease.handle.datasync();
+          lease.generation += 1;
+        }
+        return { extents: staging.extents.length, bytes: committedBytes, generation: lease.generation };
+      } finally {
+        await this.cleanupStaging(lease);
+      }
+    });
+  }
+
+  async abortSync(owner: string, token: string | undefined, syncId: string): Promise<void> {
+    return this.withLease(owner, token, async lease => {
+      if (lease.staging?.id === syncId) await this.cleanupStaging(lease);
     });
   }
 
@@ -224,6 +344,7 @@ export class ManagedDisks {
   }
 
   private async stopLease(owner: string, lease: Lease) {
+    await this.cleanupStaging(lease);
     const clean = lease.hosted ? await lease.hosted.stop() : true;
     if (lease.handle) {
       await lease.handle.datasync().catch(() => {});

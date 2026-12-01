@@ -9,7 +9,7 @@
   "healthCheckPath": "/health",
   "httpPort": 3000,
   "manifestVersion": 2,
-  "memoryLimit": 2147483648,
+  "memoryLimit": 3221225472,
   "persistentDirs": ["/var/lib/kerndesk"],
   "backupCommand": "gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js backup",
   "restoreCommand": "/usr/bin/install -d -o cloudron -g cloudron -m 700 /var/lib/kerndesk && gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js restore",

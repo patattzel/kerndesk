@@ -1,4 +1,4 @@
-import express, { Router, type Request } from "express";
+import express, { Router, type Request, type Response } from "express";
 import { open } from "node:fs/promises";
 import { promisify } from "node:util";
 import { deflate } from "node:zlib";
@@ -8,6 +8,8 @@ import { DesktopError, ManagedDisks, maxTransfer, type Lease } from "./managed-d
 
 const compress = promisify(deflate);
 const inputButtons = new Set([272, 273, 274, 275, 276]);
+const maxUploadBytes = 25 * 1024 * 1024;
+const syncIdRe = /^[A-Za-z0-9_-]{8,64}$/;
 
 function transfer(req: Request, size: number) {
   const number = (value: unknown) => (typeof value === "string" && /^\d{1,10}$/.test(value) ? Number(value) : -1);
@@ -47,7 +49,12 @@ async function ensureHandle(lease: Lease) {
   return lease.handle;
 }
 
-export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) => Promise<Session | null>, origin?: string) {
+export function desktopRoutes(
+  disks: ManagedDisks,
+  readSession: (req: Request) => Promise<Session | null>,
+  origin?: string,
+  refreshSession?: (req: Request, res: Response) => Promise<void>
+) {
   const router = Router();
   router.use(async (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -74,10 +81,12 @@ export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) =
     const reconnect = body.reconnect === true;
     const width = typeof body.width === "number" && Number.isFinite(body.width) ? Math.max(640, Math.min(1920, Math.round(body.width / 2) * 2)) : undefined;
     const height = typeof body.height === "number" && Number.isFinite(body.height) ? Math.max(480, Math.min(1200, Math.round(body.height / 2) * 2)) : undefined;
+    await refreshSession?.(req, res);
     res.status(201).json(await disks.start(res.locals.account, { reconnect, width, height }));
   });
 
   router.get("/session", async (req, res) => {
+    await refreshSession?.(req, res);
     res.json(
       await disks.withLease(res.locals.account, token(req), async lease => ({
         ready: lease.hosted?.ready ?? true,
@@ -96,7 +105,10 @@ export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) =
     router.get("/disk-image", async (req, res) => {
       const rangeHeader = req.get("range");
       const leaseToken = token(req) ?? (typeof req.query.lease === "string" ? req.query.lease : undefined);
-      const result = await disks.withActiveBrowserLease(res.locals.account, leaseToken, async lease => {
+      const result = await disks.withLease(res.locals.account, leaseToken, async lease => {
+        if (lease.hosted) {
+          throw new DesktopError(409, "Virtual disk image access is only available in browser mode.");
+        }
         if (!rangeHeader) {
           throw new DesktopError(416, "Range header is required for virtual disk image access.");
         }
@@ -140,6 +152,38 @@ export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) =
         })
         .type("application/octet-stream")
         .send(result.bytes);
+    });
+    router.post("/sync/begin", async (req, res) => {
+      res.status(201).json(await disks.beginSync(res.locals.account, token(req)));
+    });
+    router.put(
+      "/sync/:syncId",
+      express.raw({ type: "application/octet-stream", limit: maxTransfer, inflate: false }),
+      async (req, res) => {
+        const syncId = String(req.params.syncId ?? "");
+        if (!syncIdRe.test(syncId)) throw new DesktopError(400, "Invalid sync transaction.");
+        if (!Buffer.isBuffer(req.body)) throw new DesktopError(400, "Invalid virtual disk data.");
+        const rawOffset = typeof req.query.offset === "string" && /^\d{1,10}$/.test(req.query.offset)
+          ? Number(req.query.offset)
+          : -1;
+        const rawLength = typeof req.query.length === "string" && /^\d{1,10}$/.test(req.query.length)
+          ? Number(req.query.length)
+          : -1;
+        if (rawLength !== req.body.length) throw new DesktopError(400, "Invalid virtual disk data.");
+        await disks.stageSyncChunk(res.locals.account, token(req), syncId, rawOffset, req.body);
+        res.sendStatus(204);
+      }
+    );
+    router.post("/sync/:syncId/commit", async (req, res) => {
+      const syncId = String(req.params.syncId ?? "");
+      if (!syncIdRe.test(syncId)) throw new DesktopError(400, "Invalid sync transaction.");
+      res.json(await disks.commitSync(res.locals.account, token(req), syncId));
+    });
+    router.delete("/sync/:syncId", async (req, res) => {
+      const syncId = String(req.params.syncId ?? "");
+      if (!syncIdRe.test(syncId)) throw new DesktopError(400, "Invalid sync transaction.");
+      await disks.abortSync(res.locals.account, token(req), syncId);
+      res.sendStatus(204);
     });
     router.get("/disk", async (req, res) => {
       const payload = await disks.withLease(res.locals.account, token(req), async lease => {
@@ -202,6 +246,19 @@ export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) =
       });
       res.sendStatus(204);
     });
+    router.post(
+      "/upload",
+      express.raw({ type: "application/octet-stream", limit: maxUploadBytes, inflate: false }),
+      async (req, res) => {
+        if (!Buffer.isBuffer(req.body)) throw new DesktopError(400, "Invalid upload payload.");
+        const rawName = decodeURIComponent(req.get("X-KernDesk-Filename") ?? "upload.bin");
+        const path = await disks.withLease(res.locals.account, token(req), async lease => {
+          if (!lease.hosted?.ready) throw new DesktopError(409, "The hosted desktop is starting.");
+          return lease.hosted.uploadFile(rawName, req.body);
+        });
+        res.status(201).json({ path });
+      }
+    );
   }
 
   return router;

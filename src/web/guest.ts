@@ -9,7 +9,7 @@ import {
   type DiskSpec,
   type VkGpuAdapter,
 } from "unkernel/web";
-import { CloudDisk, type DesktopConnection, type Runtime } from "./cloud-desktop.js";
+import type { DesktopConnection, Runtime } from "./cloud-desktop.js";
 import type { DesktopProfile } from "./profiles.js";
 
 export type Session = { storageId: string; name: string; sso: boolean };
@@ -41,7 +41,7 @@ export function jspiHelpMessage(): string {
   }
   return (
     "This browser does not expose WebAssembly JSPI (WebAssembly.Suspending / WebAssembly.promising). " +
-    "Use an up-to-date Chromium/Edge browser for local browser execution, or set KERNDESK_EXECUTION=cloudron in /app/data/env.sh to run Omarchy on your Cloudron server."
+    "Use an up-to-date Chromium/Edge/Firefox/Safari browser for local execution, or set KERNDESK_EXECUTION=cloudron in /app/data/env.sh to run Omarchy on your Cloudron server."
   );
 }
 
@@ -95,29 +95,23 @@ export async function boot({
 
   const name = `kerndesk-${profile.id}-${session.storageId}`;
   let backend: "opfs" | "idb" | "server" = "server";
-  let disk: DiskSpec | CloudDisk;
-  let cloudDisk: CloudDisk | undefined;
+  let disk: DiskSpec;
   let cloudOverlayStore: string | undefined;
-  let useWorker = true;
 
   if (connection) {
-    if (typeof indexedDB !== "undefined") {
-      // Worker-compatible HttpDisk (256 KiB chunks + 4 MiB read-ahead + local IndexedDB CoW overlay).
-      // Unlocks worker: true + SMP multi-core execution off the main UI thread with zero HTTPS write stalls.
-      // Dirty 4 KiB blocks are flushed back to Cloudron via syncCloudOverlay() on periodic sync and shutdown.
-      cloudOverlayStore = `kerndesk-cloud-${session.storageId}`;
-      disk = {
-        kind: "http",
-        url: connection.diskImageUrl(),
-        persist: cloudOverlayStore,
-        chunkSize: 262144,
-      };
-      useWorker = true;
-    } else {
-      cloudDisk = new CloudDisk(connection, onDiskError);
-      disk = cloudDisk;
-      useWorker = false;
+    if (typeof indexedDB === "undefined") {
+      throw new Error("IndexedDB is required for Cloudron-backed browser desktops.");
     }
+    // Worker-compatible HttpDisk (256 KiB chunks + 4 MiB read-ahead + local IndexedDB CoW overlay).
+    // URL is lease-scoped so stale overlays from crashed/other-device sessions are dropped cleanly,
+    // and CloudOverlaySyncer commits only changed 4 KiB blocks atomically to Cloudron.
+    cloudOverlayStore = `kerndesk-cloud-${session.storageId}`;
+    disk = {
+      kind: "http",
+      url: connection.diskImageUrl(),
+      persist: cloudOverlayStore,
+      chunkSize: 262144,
+    };
   } else {
     const canUseOpfs = await opfsAvailable();
     const [opfs, idb] = await Promise.all([
@@ -129,23 +123,29 @@ export async function boot({
     disk = { kind: "data", template: "bundled", name, backend, mode: "persistent" };
   }
 
-  const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<VkGpuAdapter | null> } }).gpu;
-  const adapter = await gpu?.requestAdapter().catch(() => null);
-  const limits = adapter?.limits as Record<string, unknown> | undefined;
-  const requiredLimits: Record<string, number> = {};
-  for (const key in limits) {
-    const value = limits[key];
-    if (typeof value === "number") requiredLimits[key] = value;
+  // Hyprland/Openbox render via WebGL2 (virgl); only allocate a WebGPU Vulkan device when explicitly requested (?vk=1).
+  const wantVulkan = new URLSearchParams(location.search).get("vk") === "1";
+  let adapter: VkGpuAdapter | null = null;
+  let device: Awaited<ReturnType<VkGpuAdapter["requestDevice"]>> | undefined;
+  if (wantVulkan) {
+    const gpu = (navigator as unknown as { gpu?: { requestAdapter(): Promise<VkGpuAdapter | null> } }).gpu;
+    adapter = (await gpu?.requestAdapter().catch(() => null)) ?? null;
+    const limits = adapter?.limits as Record<string, unknown> | undefined;
+    const requiredLimits: Record<string, number> = {};
+    for (const key in limits) {
+      const value = limits[key];
+      if (typeof value === "number") requiredLimits[key] = value;
+    }
+    device = await adapter
+      ?.requestDevice({
+        requiredFeatures: [...adapter.features],
+        requiredLimits,
+      })
+      .catch(error => {
+        log(`[host] WebGPU is unavailable: ${String(error)}`);
+        return undefined;
+      });
   }
-  const device = await adapter
-    ?.requestDevice({
-      requiredFeatures: [...adapter.features],
-      requiredLimits,
-    })
-    .catch(error => {
-      log(`[host] WebGPU is unavailable: ${String(error)}`);
-      return undefined;
-    });
 
   let audio: AudioOut | undefined;
   try {
@@ -162,8 +162,9 @@ export async function boot({
     Object.entries(profile.packageRoutes).map(([host, path]) => [host, new URL(path, location.origin).href])
   );
 
-  const hwThreads = navigator.hardwareConcurrency || 4;
-  const cpus = useWorker ? Math.min(4, Math.max(2, Math.floor(hwThreads / 2))) : 1;
+  const hwThreads = navigator.hardwareConcurrency || 2;
+  // On <=2-core hosts, 1 vCPU avoids SMP spinlock contention and leaves a host core for WebGL2/UI/OPFS.
+  const cpus = hwThreads <= 2 ? 1 : Math.min(4, Math.floor(hwThreads / 2));
 
   const options: CreateKernelOptions = {
     cpus,
@@ -189,8 +190,8 @@ export async function boot({
     onDiskError: (_index, error) => onDiskError(error),
   };
 
-  log(`[host] Booting ${cpus} vCPU (${useWorker ? "SMP worker" : "main thread"}), GL: ${glRenderer}`);
-  const vm = await (useWorker ? createKernel({ ...options, worker: true, shared: true }) : createKernel(options)).catch(error => {
+  log(`[host] Booting ${cpus} vCPU (${cpus > 1 ? "SMP" : "UP"} worker), GL: ${glRenderer}${device ? " + WebGPU" : ""}`);
+  const vm = await createKernel({ ...options, worker: true, shared: cpus > 1 }).catch(error => {
     device?.destroy();
     audio?.close?.();
     throw error;
@@ -204,7 +205,6 @@ export async function boot({
     vm,
     backend,
     audio,
-    cloudDisk,
     cloudOverlayStore,
     cpus,
     glRenderer,

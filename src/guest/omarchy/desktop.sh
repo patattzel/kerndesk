@@ -208,13 +208,24 @@ if [ "${KERNDESK_HOSTED:-}" = 1 ]; then
         fi
         sleep .5
     done
-else
-    # Start Quickshell asynchronously after desktop & Foot are interactive.
+elif [ "${KERNDESK_ENABLE_QUICKSHELL:-0}" = 1 ]; then
+    # Quickshell is opt-in until Qt6/QML widget responsiveness on VirtIO-GPU is verified.
     printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
     OMARCHY_STARTUP_BACKGROUND="${render_bg:-/usr/local/share/kerndesk/wallpaper.png}" \
         QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
         nice -n 2 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
     shell=$!
 fi
+
+# Warm the persistent per-user fontconfig cache once in the background after the desktop is interactive.
+fc_marker="$HOME/.cache/kerndesk/fc-warmed"
+if [ ! -f "$fc_marker" ] && command -v fc-cache >/dev/null 2>&1; then
+    (
+        mkdir -p "$HOME/.cache/kerndesk"
+        nice -n 10 fc-cache -s /usr/share/fonts/TTF >/dev/null 2>&1 || true
+        touch "$fc_marker"
+    ) </dev/null >/dev/null 2>&1 &
+fi
+
 echo "KernDesk Omarchy display is ready"
 wait "$wm"

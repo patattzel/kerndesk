@@ -49,6 +49,12 @@ export function isValidAppAction(value: unknown): value is OmarchyAppAction {
 
 const THEME_NAME_RE = /^[a-z0-9][a-z0-9-]{0,47}$/;
 
+export function sanitizeUploadFilename(name: string): string {
+  const base = name.split(/[/\\]/).pop() ?? "";
+  const cleaned = base.replace(/[^a-zA-Z0-9._ -]/g, "_").replace(/^\.+/, "").trim().slice(0, 128);
+  return cleaned || `upload-${Date.now()}.bin`;
+}
+
 export interface HostedDesktopOptions {
   image: string;
   disk: string;
@@ -223,6 +229,24 @@ export class HostedDesktop {
     if (!THEME_NAME_RE.test(theme)) return false;
     const res = await this.waylandExec(`kerndesk-set-theme "${theme}"`, undefined, 25_000);
     return res.exitCode === 0;
+  }
+
+  async uploadFile(rawName: string, data: Uint8Array): Promise<string> {
+    const vm = this.vm;
+    if (!vm || !this.ready) throw new Error("Hosted desktop is not ready.");
+    const safeName = sanitizeUploadFilename(rawName);
+    const res = await vm.exec(
+      "sh",
+      [
+        "-c",
+        'mkdir -p "$HOME/Downloads" && target="$HOME/Downloads/$1" && cat > "$target" && printf "%s" "$target"',
+        "kerndesk-upload",
+        safeName,
+      ],
+      { input: data, signal: AbortSignal.timeout(30_000) }
+    );
+    if (res.exitCode !== 0) throw new Error(res.stderr.trim() || "Failed to write uploaded file.");
+    return res.stdout.trim() || `~/Downloads/${safeName}`;
   }
 
   resizeDisplay(width: number, height: number): { width: number; height: number } | null {

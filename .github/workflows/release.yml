@@ -148,9 +148,6 @@ jobs:
 
           curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:4191/health
 
-          debian_status=$(curl -fsS -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-31' http://127.0.0.1:4191/distros/debian.erofs)
-          test "$debian_status" = 206
-
           omarchy_status=$(curl -fsS -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-31' http://127.0.0.1:4191/distros/omarchy-4.5.0-3-desktop.erofs)
           test "$omarchy_status" = 206
 

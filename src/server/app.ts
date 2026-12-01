@@ -49,7 +49,7 @@ export function createApp({
       omarchyAvailable: hasManaged || hasLegacy,
     });
   });
-  if (disks) app.use("/api/desktop", desktopRoutes(disks, auth.readSession, config?.origin.origin));
+  if (disks) app.use("/api/desktop", desktopRoutes(disks, auth.readSession, config?.origin.origin, auth.refreshSession));
   app.use("/packages/debian", requireSession, mirror);
   app.use(
     "/distros",

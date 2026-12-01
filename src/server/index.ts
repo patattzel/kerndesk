@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { access, mkdir } from "node:fs/promises";
+import { access, mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createApp } from "./app.js";
 import { cloudronConfig } from "./auth.js";
@@ -20,7 +20,9 @@ if (cloudron && !config) throw new Error("Cloudron OIDC is required.");
 const preferredImage = resolve(webRoot, "distros", managedImage);
 const available = await access(preferredImage).then(() => true, () => false);
 const image = !available && localMode ? resolve(webRoot, "distros", legacyImage) : preferredImage;
-await access(resolve(webRoot, "distros", "debian.erofs"));
+if (localMode && !available) {
+  await access(resolve(webRoot, "distros", "debian.erofs"));
+}
 if (cloudron || mode === "cloudron") {
   await access(image).catch(() => {
     throw new Error("Build the KernDesk with-omarchy image before deploying managed desktops to Cloudron.");
@@ -35,6 +37,23 @@ function integer(key: string, fallback: number, low: number, high: number) {
   return value;
 }
 
+const hostMemoryMiB = integer("KERNDESK_HOST_MEMORY_MIB", 1280, 768, 4096);
+const hostCpus = integer("KERNDESK_HOST_CPUS", 2, 1, 8);
+const hostSlots = integer("KERNDESK_HOST_SLOTS", 1, 1, 16);
+const hostedIdleMs = integer("KERNDESK_IDLE_TIMEOUT_MS", defaultHostedIdleMs, 30_000, 86_400_000);
+
+if (mode === "cloudron") {
+  const rawLimit = await readFile("/sys/fs/cgroup/memory.max", "utf8").catch(() => "");
+  const limitBytes = /^\d+$/.test(rawLimit.trim()) ? Number(rawLimit.trim()) : 0;
+  const neededBytes = (hostSlots * hostMemoryMiB + 512) * 1024 * 1024;
+  if (limitBytes > 0 && neededBytes > limitBytes) {
+    const limitMiB = Math.round(limitBytes / (1024 * 1024));
+    console.warn(
+      `[kerndesk] Warning: hosted mode (${hostSlots} slot(s) × ${hostMemoryMiB} MiB + overhead) may exceed container memory limit (${limitMiB} MiB). Increase the Cloudron app memory limit or use KERNDESK_EXECUTION=browser.`
+    );
+  }
+}
+
 const wisp = new SafeWispServer({
   allowPrivateNetwork: process.env.KERNDESK_ALLOW_PRIVATE_NETWORK === "1",
   log: line => console.log(line),
@@ -46,10 +65,10 @@ const disks = dataRoot
       root: resolve(dataRoot),
       image,
       mode,
-      memoryMiB: integer("KERNDESK_HOST_MEMORY_MIB", 1280, 768, 4096),
-      cpus: integer("KERNDESK_HOST_CPUS", 2, 1, 8),
-      hostSlots: integer("KERNDESK_HOST_SLOTS", 1, 1, 16),
-      hostedIdleMs: integer("KERNDESK_IDLE_TIMEOUT_MS", defaultHostedIdleMs, 30_000, 86_400_000),
+      memoryMiB: hostMemoryMiB,
+      cpus: hostCpus,
+      hostSlots,
+      hostedIdleMs,
       wisp,
     })
   : undefined;

@@ -27,8 +27,12 @@ const CLOSE_REASON_REFUSED = 0x44;
 const CLOSE_REASON_BLOCKED = 0x48;
 
 const INITIAL_BUFFER_PACKETS = 128;
+const CREDIT_REFILL_BATCH = 16;
+const WS_HIGH_WATER_BYTES = 512 * 1024;
+const WS_LOW_WATER_BYTES = 128 * 1024;
 const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_STREAMS_PER_CLIENT = 128;
+const BLOCKED_PUBLIC_PORTS = new Set([25]);
 
 function parseIpv6Groups(ip: string): number[] | null {
   const zoneIdx = ip.indexOf("%");
@@ -64,7 +68,7 @@ function parseIpv6Groups(ip: string): number[] | null {
   return [...left, ...new Array<number>(missing).fill(0), ...right];
 }
 
-function isBlockedIpv4Octets(a: number, b: number, _c: number, _d: number): boolean {
+function isBlockedIpv4Octets(a: number, b: number, c: number, _d: number): boolean {
   if (a === 0) return true; // 0.0.0.0/8
   if (a === 10) return true; // 10.0.0.0/8 (RFC1918)
   if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT / Tailscale)
@@ -74,6 +78,8 @@ function isBlockedIpv4Octets(a: number, b: number, _c: number, _d: number): bool
   if (a === 192 && b === 168) return true; // 192.168.0.0/16 (RFC1918)
   if (a === 192 && b === 0) return true; // 192.0.0.0/24, 192.0.2.0/24
   if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 (TEST-NET-2)
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 (TEST-NET-3)
   if (a >= 224) return true; // multicast / reserved
   return false;
 }
@@ -99,6 +105,8 @@ export function isBlockedIp(ip: string): boolean {
     if (g[0] === 0x2002) {
       return isBlockedIpv4Octets((g[1] >> 8) & 0xff, g[1] & 0xff, (g[2] >> 8) & 0xff, g[2] & 0xff);
     }
+    if (g[0] === 0x2001 && g[1] === 0x0000) return true; // Teredo (2001::/32)
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // Documentation (2001:db8::/32)
     if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true;
     if ((g[0] & 0xfe00) === 0xfc00) return true;
     if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0) return true;
@@ -129,9 +137,13 @@ function makeClosePacket(streamId: number, reason: number): Buffer {
 interface StreamEntry {
   socket: net.Socket | null;
   udpSocket: dgram.Socket | null;
-  udpTarget: { ip: string; port: number } | null;
+  udpConnected: boolean;
   udpTimer: NodeJS.Timeout | null;
   closed: boolean;
+  connected: boolean;
+  waitingDrain: boolean;
+  pausedForWs: boolean;
+  creditsSinceContinue: number;
   pendingWrites: Buffer[];
 }
 
@@ -143,8 +155,9 @@ export interface SafeWispServerOptions {
 /**
  * In-process SSRF-safe Wisp v1 relay bound strictly to 127.0.0.1 with an
  * ephemeral port and per-process 256-bit secret token. Resolves DNS on the host
- * and blocks loopback, RFC1918, metadata, NAT64, 6to4, and Cloudron-internal IP
- * ranges before opening TCP or UDP sockets.
+ * and blocks loopback, RFC1918, metadata, NAT64, 6to4, Teredo, SMTP port 25,
+ * and Cloudron-internal IP ranges before opening TCP or UDP sockets, with
+ * bidirectional TCP/WebSocket backpressure to keep memory bounded.
  */
 export class SafeWispServer {
   private readonly allowPrivateNetwork: boolean;
@@ -222,8 +235,25 @@ export class SafeWispServer {
   handleClient(ws: WebSocket): void {
     const streams = new Map<number, StreamEntry>();
 
-    const sendSafe = (buf: Buffer): void => {
-      if (ws.readyState === ws.OPEN) ws.send(buf);
+    const resumePausedStreams = () => {
+      if (ws.readyState !== ws.OPEN || ws.bufferedAmount > WS_LOW_WATER_BYTES) return;
+      for (const entry of streams.values()) {
+        if (entry.pausedForWs && entry.socket && !entry.closed) {
+          entry.pausedForWs = false;
+          entry.socket.resume();
+        }
+      }
+    };
+
+    const sendSafe = (buf: Buffer, entryForBackpressure?: StreamEntry): void => {
+      if (ws.readyState !== ws.OPEN) return;
+      ws.send(buf, () => {
+        resumePausedStreams();
+      });
+      if (entryForBackpressure?.socket && !entryForBackpressure.pausedForWs && ws.bufferedAmount > WS_HIGH_WATER_BYTES) {
+        entryForBackpressure.pausedForWs = true;
+        entryForBackpressure.socket.pause();
+      }
     };
 
     const closeStream = (streamId: number, reason: number, notifyClient: boolean): void => {
@@ -243,7 +273,7 @@ export class SafeWispServer {
       if (entry.udpSocket) {
         try { entry.udpSocket.close(); } catch { /* ignore */ }
         entry.udpSocket = null;
-        entry.udpTarget = null;
+        entry.udpConnected = false;
       }
       if (notifyClient) sendSafe(makeClosePacket(streamId, reason));
     };
@@ -272,12 +302,21 @@ export class SafeWispServer {
           sendSafe(makeClosePacket(streamId, CLOSE_REASON_INVALID_INFO));
           return;
         }
+        if (!this.allowPrivateNetwork && BLOCKED_PUBLIC_PORTS.has(port)) {
+          this.log(`[wisp] blocked outbound connection to restricted port ${hostname}:${port}`);
+          sendSafe(makeClosePacket(streamId, CLOSE_REASON_BLOCKED));
+          return;
+        }
         const entry: StreamEntry = {
           socket: null,
           udpSocket: null,
-          udpTarget: null,
+          udpConnected: false,
           udpTimer: null,
           closed: false,
+          connected: false,
+          waitingDrain: false,
+          pausedForWs: false,
+          creditsSinceContinue: 0,
           pendingWrites: [],
         };
         streams.set(streamId, entry);
@@ -293,14 +332,27 @@ export class SafeWispServer {
         const entry = streams.get(streamId);
         if (!entry || entry.closed) return;
         const copy = Buffer.from(payload);
-        if (!entry.socket && !entry.udpSocket) {
-          if (entry.pendingWrites.length < INITIAL_BUFFER_PACKETS) entry.pendingWrites.push(copy);
+        if (!entry.connected) {
+          if (entry.pendingWrites.length >= INITIAL_BUFFER_PACKETS) {
+            // Never drop TCP bytes silently — close the stream cleanly on overflow.
+            closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
+            return;
+          }
+          entry.pendingWrites.push(copy);
         } else if (entry.socket) {
-          entry.socket.write(copy);
-          sendSafe(makeContinuePacket(streamId, INITIAL_BUFFER_PACKETS));
-        } else if (entry.udpSocket && entry.udpTarget) {
+          const ok = entry.socket.write(copy);
+          if (!ok) {
+            entry.waitingDrain = true;
+          } else {
+            entry.creditsSinceContinue += 1;
+            if (entry.creditsSinceContinue >= CREDIT_REFILL_BATCH) {
+              entry.creditsSinceContinue = 0;
+              sendSafe(makeContinuePacket(streamId, INITIAL_BUFFER_PACKETS));
+            }
+          }
+        } else if (entry.udpSocket && entry.udpConnected) {
           this.touchUdpTimer(entry, streamId, closeStream);
-          entry.udpSocket.send(copy, entry.udpTarget.port, entry.udpTarget.ip, err => {
+          entry.udpSocket.send(copy, err => {
             if (err && !entry.closed) closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
           });
         }
@@ -362,7 +414,7 @@ export class SafeWispServer {
     hostname: string,
     port: number,
     entry: StreamEntry,
-    sendSafe: (buf: Buffer) => void,
+    sendSafe: (buf: Buffer, entryForBackpressure?: StreamEntry) => void,
     closeStream: (id: number, reason: number, notifyClient: boolean) => void
   ): Promise<void> {
     const resolved = await this.resolveSafeTarget(hostname, port);
@@ -374,7 +426,6 @@ export class SafeWispServer {
 
     const sock = dgram.createSocket(resolved.family === 6 ? "udp6" : "udp4");
     entry.udpSocket = sock;
-    entry.udpTarget = { ip: resolved.ip, port };
     this.touchUdpTimer(entry, streamId, closeStream);
 
     sock.on("message", msg => {
@@ -387,12 +438,18 @@ export class SafeWispServer {
       if (!entry.closed) closeStream(streamId, CLOSE_REASON_VOLUNTARY, true);
     });
 
-    for (const chunk of entry.pendingWrites) {
-      sock.send(chunk, port, resolved.ip, err => {
-        if (err && !entry.closed) closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
-      });
-    }
-    entry.pendingWrites.length = 0;
+    // Connect UDP socket so the kernel rejects datagrams from any other remote peer.
+    sock.connect(port, resolved.ip, () => {
+      if (entry.closed) return;
+      entry.udpConnected = true;
+      entry.connected = true;
+      for (const chunk of entry.pendingWrites) {
+        sock.send(chunk, sendErr => {
+          if (sendErr && !entry.closed) closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
+        });
+      }
+      entry.pendingWrites.length = 0;
+    });
   }
 
   private async openTcpStream(
@@ -400,7 +457,7 @@ export class SafeWispServer {
     hostname: string,
     port: number,
     entry: StreamEntry,
-    sendSafe: (buf: Buffer) => void,
+    sendSafe: (buf: Buffer, entryForBackpressure?: StreamEntry) => void,
     closeStream: (id: number, reason: number, notifyClient: boolean) => void
   ): Promise<void> {
     const resolved = await this.resolveSafeTarget(hostname, port);
@@ -420,8 +477,23 @@ export class SafeWispServer {
         sock.destroy();
         return;
       }
-      for (const chunk of entry.pendingWrites) sock.write(chunk);
+      entry.connected = true;
+      let flushed = true;
+      for (const chunk of entry.pendingWrites) {
+        flushed = sock.write(chunk) && flushed;
+      }
       entry.pendingWrites.length = 0;
+      if (flushed) {
+        sendSafe(makeContinuePacket(streamId, INITIAL_BUFFER_PACKETS));
+      } else {
+        entry.waitingDrain = true;
+      }
+    });
+
+    sock.on("drain", () => {
+      if (entry.closed || !entry.waitingDrain) return;
+      entry.waitingDrain = false;
+      entry.creditsSinceContinue = 0;
       sendSafe(makeContinuePacket(streamId, INITIAL_BUFFER_PACKETS));
     });
 
@@ -430,7 +502,7 @@ export class SafeWispServer {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       const maxChunk = 32768;
       for (let off = 0; off < buf.byteLength; off += maxChunk) {
-        sendSafe(makePacket(PACKET_DATA, streamId, buf.subarray(off, Math.min(off + maxChunk, buf.byteLength))));
+        sendSafe(makePacket(PACKET_DATA, streamId, buf.subarray(off, Math.min(off + maxChunk, buf.byteLength))), entry);
       }
     });
 

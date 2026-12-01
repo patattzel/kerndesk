@@ -15,13 +15,20 @@ install_packages() {
             'deb http://packages.kerndesk.test trixie-backports main' |
             sudo tee /etc/apt/kerndesk-hyprland.list >/dev/null
     fi
-    # Disable HTTP pipelining for index downloads through the browser Fetch bridge.
-    apt_flags='-o Dir::Etc::sourcelist=/etc/apt/kerndesk-hyprland.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=1 -o Acquire::http::Pipeline-Depth=0 -o Acquire::http::Timeout=30'
+    # Disable HTTP pipelining for index downloads through the browser Fetch bridge and keep apt caches in tmpfs.
+    apt_tmp=$(mktemp -d /tmp/kerndesk-apt.XXXXXX)
+    mkdir -p "$apt_tmp/lists/partial" "$apt_tmp/archives/partial"
+    chmod 755 "$apt_tmp" "$apt_tmp/lists" "$apt_tmp/archives"
+    chmod 1777 "$apt_tmp/lists/partial" "$apt_tmp/archives/partial"
+    apt_flags="-o Dir::Etc::sourcelist=/etc/apt/kerndesk-hyprland.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=1 -o Acquire::http::Pipeline-Depth=0 -o Acquire::http::Timeout=30 -o Dir::State::lists=$apt_tmp/lists -o Dir::Cache::archives=$apt_tmp/archives -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= -o APT::Keep-Downloaded-Packages=false -o Dpkg::Options::=--force-unsafe-io -o Dpkg::Options::=--path-exclude=/usr/share/doc/* -o Dpkg::Options::=--path-exclude=/usr/share/man/* -o Dpkg::Options::=--path-exclude=/usr/share/locale/*"
     echo "Downloading Debian Hyprland packages…"
+    # shellcheck disable=SC2086
     sudo apt-get $apt_flags update
     # Hyprland needs the newer libxkbcommon from the same suite.
+    # shellcheck disable=SC2086
     sudo env DEBIAN_FRONTEND=noninteractive apt-get $apt_flags install -t trixie-backports -y --no-install-recommends \
         hyprland foot wayland-utils seatd udev mesa-utils fonts-dejavu-core
+    sudo rm -rf "$apt_tmp"
     sync
 }
 

@@ -10,37 +10,47 @@ native **Cloudron OIDC SSO**, per-account persistent disks, and Cloudron backups
 - **Complete Omarchy 4.5 Desktop in the Browser:** Signature-verified Arch Linux
   ARM EROFS image (584 pinned packages) with Hyprland 0.56, 24 built-in Omarchy
   themes, Tokyo Night wallpaper, Foot terminal, Fuzzel launcher, Neovim
-  (`omarchy-nvim`), btop, Nautilus, Omarchy Chromium, LibreOffice, and
-  Quickshell.
+  (`omarchy-nvim`), btop, Nautilus, Omarchy Chromium, and LibreOffice.
 - **Dual Execution with Shared Cloudron Storage:**
   - `KERNDESK_EXECUTION=browser` (default): Runs Omarchy locally on the user's
-    device via WebAssembly + WebGL2/WebGPU (`virgl` + `kwvk`) + WebAudio +
-    WebCodecs VA-API, backed by a coherent 32 MiB LRU block cache over Cloudron's
-    authenticated disk API.
+    device in a multi-core SMP Web Worker via WebAssembly + WebGL2 (`virgl`,
+    opt-in WebGPU Vulkan via `?vk=1`) + WebAudio + WebCodecs VA-API. Uses
+    Unkernel's lease-scoped `HttpDisk` (256 KiB Range chunks + 4 MiB read-ahead)
+    with a local IndexedDB CoW overlay and an **incremental, atomic staged sync**
+    (`CloudOverlaySyncer`: 64-bit block hashing + brief `fsfreeze` quiescing +
+    single-lock server commit) so only changed blocks are uploaded and Cloudron
+    backups never observe a torn disk.
   - `KERNDESK_EXECUTION=cloudron`: Runs one isolated SMP Unkernel worker per
-    active user on Cloudron, streaming hash-deduplicated `deflate-raw` frames
-    and low-latency input over WebSockets (`/ws/desktop/display`), with **warm
+    active user on Cloudron, streaming **64×64 FNV-1a dirty-tile `deflate-raw`
+    deltas** (`0 bytes/s` when idle, bounded control-command queue) and
+    low-latency input over WebSockets (`/ws/desktop/display`), with **warm
     session instant reconnect** across page reloads.
 - **Fast Startup Pipeline:**
   - Parallel early-boot `seatd`, `udevd`, and user D-Bus in `init.sh`.
-  - Pre-seeded TLS CA trust anchors, XDG directories, Wayland Chromium flags,
-    and Omarchy shell defaults in the read-only image.
-  - Persistent per-user `fontconfig` cache (built once for core fonts on first
-    boot, reused across restarts) and persistent server file descriptors.
+  - Pre-seeded TLS CA trust anchors, XDG directories, GTK icon caches, Wayland
+    Chromium flags, and Omarchy shell defaults in the read-only image.
+  - Lazy Terminal PTY and opt-in WebGPU/Quickshell (`KERNDESK_ENABLE_QUICKSHELL=1`)
+    to keep boot fast and guest memory free; one-time background `fontconfig`
+    cache warming persisted on the user disk.
 - **Kernbox-Grade Security & Networking:**
   - In-process SSRF-safe **Wisp v1 TCP/UDP relay** (`/ws/desktop/wisp` for
-    browser mode, internal loopback for hosted mode) blocking RFC1918, loopback,
-    link-local/metadata, NAT64, 6to4, and Cloudron-internal IP ranges.
-  - Cloudron OIDC (PKCE + Nonce + RS256 JWKS verification) with `__Host-`
-    HttpOnly cookies and SHA-256 `[iss, sub]` disk isolation.
-  - Live `fsfreeze` Cloudron backup and offline restore hooks.
+    browser mode, internal loopback for hosted mode) with bidirectional
+    TCP/WebSocket backpressure, peer-bound UDP sockets, SMTP port 25 blocking,
+    and RFC1918, loopback, link-local/metadata, NAT64, 6to4, Teredo, and
+    Cloudron-internal IP filtering.
+  - Cloudron OIDC (PKCE + Nonce + RS256 JWKS verification) with sliding-renewal
+    `__Host-` HttpOnly cookies, strict lease fencing, and SHA-256 `[iss, sub]`
+    disk isolation.
+  - Live `fsfreeze` Cloudron backup and offline atomic restore hooks.
 - **Omarchy-Style Web UX:**
-  - Full-viewport Tokyo Night Waybar-inspired top bar with quick-launch app dock
-    (Apps, Foot, Files, Browser, Neovim, btop), live 24-theme switcher,
-    auto-detected keyboard layouts (`US`, `CH (DE)`, `CH (FR)`, `DE`, `FR`, `UK`),
-    bidirectional Wayland clipboard (`wl-clipboard` + native Safari/Chrome
-    `Cmd+V`), dynamic display resize (`1024×640` up to `1920×1080` or `Fit
-    Window`), WebAudio mute/unmute, fullscreen, and docked guest terminal.
+  - Clean Waybar-inspired top bar paired with a unified floating Tokyo Night
+    glass dock (visible in both windowed and Fullscreen modes, with auto-hide),
+    live 24-theme switcher, auto-detected keyboard layouts (`US`, `CH (DE)`,
+    `CH (FR)`, `DE`, `FR`, `UK`), bidirectional Wayland clipboard (`wl-clipboard`
+    + native Safari/Chrome `Cmd+V`), **Drag & Drop file uploads into
+    `~/Downloads`**, Fullscreen Keyboard Lock (`navigator.keyboard.lock`) +
+    windowed `Ctrl+Alt → Super` alias, dynamic display resize, WebAudio mute,
+    tab-close protection, and lazy docked guest console.
 
 ## Run locally
 
