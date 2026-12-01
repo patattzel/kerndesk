@@ -1,10 +1,12 @@
 import type { WorkerKernel } from "unkernel/web";
 import { attachDisplay } from "./display.js";
-import { boot, debian, type Session } from "./guest.js";
+import { boot, type Session } from "./guest.js";
+import { hyprland, openbox, type DesktopProfile } from "./profiles.js";
 import { createTerminal } from "./terminal.js";
 import "./styles.css";
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const profileSelect = element<HTMLSelectElement>("desktop-profile");
 const start = element<HTMLButtonElement>("start");
 const stop = element<HTMLButtonElement>("stop");
 const probe = element<HTMLButtonElement>("probe");
@@ -15,6 +17,7 @@ const status = element("status");
 const displayMessage = element("display-message");
 const terminal = createTerminal(element("terminal"));
 let vm: WorkerKernel | undefined;
+const selectedProfile = () => profileSelect.value === "hyprland" ? hyprland : openbox;
 let active = false;
 let shuttingDown = false;
 
@@ -38,20 +41,21 @@ async function session(): Promise<Session | null> {
   return response.json();
 }
 
-async function run(user: Session) {
+async function run(user: Session, profile: DesktopProfile) {
   if (active) return;
   active = true;
+  profileSelect.disabled = true;
   start.disabled = true;
   terminal.reset();
   void navigator.storage?.persist().catch(() => {});
   try {
     const lockManager = navigator.locks;
     if (!lockManager) throw new Error("This browser cannot lock the desktop disk.");
-    await lockManager.request(`kerndesk:${debian.id}:${user.storageId}`, { ifAvailable: true }, async lock => {
+    await lockManager.request(`kerndesk:${profile.id}:${user.storageId}`, { ifAvailable: true }, async lock => {
       if (!lock) throw new Error("This desktop is already open in another tab.");
       status.textContent = "Booting Linux in this browser…";
       let diskError = "";
-      const guest = await boot(debian, user, terminal.line, error => {
+      const guest = await boot(profile, user, terminal.line, error => {
         diskError = `Disk write failed: ${String(error)}`;
         report(diskError);
       });
@@ -79,7 +83,7 @@ async function run(user: Session) {
         stop.disabled = false;
         status.textContent = "Preparing the Debian desktop. The first boot installs packages…";
         showTerminal(true);
-        const installer = await current.spawn("sh", ["-c", debian.desktopScript, "kerndesk", "--install"], { pty: false });
+        const installer = await current.spawn("sh", ["-c", profile.desktopScript, "kerndesk", "--install"], { pty: false });
         const [, , result] = await Promise.all([terminal.read(installer.stdout), terminal.read(installer.stderr), installer.ended]);
         if (shuttingDown) {
           await current.exited;
@@ -87,10 +91,10 @@ async function run(user: Session) {
         }
         if (result.type !== "exit" || result.code !== 0) throw new Error("Desktop package installation failed. See the terminal for details.");
 
-        status.textContent = "Starting Xorg and waiting for a GPU frame…";
-        const desktop = await current.spawn("sh", ["-c", debian.desktopScript], { pty: false });
+        status.textContent = `Starting ${profile.name} and waiting for a GPU frame…`;
+        const desktop = await current.spawn("sh", ["-c", profile.desktopScript], { pty: false });
         const readinessFailure = new Promise<never>((_resolve, reject) => {
-          readinessTimeout = window.setTimeout(() => reject(new Error("The desktop did not present a GPU frame. See the terminal for details.")), 60_000);
+          readinessTimeout = window.setTimeout(() => reject(new Error("The desktop did not present a GPU frame. See the terminal for details.")), 90_000);
         });
         const readDesktop = async () => {
           const decoder = new TextDecoder();
@@ -99,7 +103,7 @@ async function run(user: Session) {
             const message = decoder.decode(chunk, { stream: true });
             terminal.line(message.trimEnd());
             output = (output + message).slice(-512);
-            if (output.includes("KernDesk Xorg display is ready")) {
+            if (output.includes(profile.readyMessage)) {
               desktopReady = true;
               revealDesktop();
             }
@@ -134,6 +138,7 @@ async function run(user: Session) {
     vm = undefined;
     active = false;
     shuttingDown = false;
+    profileSelect.disabled = false;
     start.disabled = false;
     stop.disabled = true;
     probe.disabled = true;
@@ -158,17 +163,12 @@ async function shutdown() {
   await poweroff;
 }
 
-async function checkGraphics() {
+async function checkGraphics(profile: DesktopProfile) {
   const current = vm;
   if (!current) return;
   probe.disabled = true;
   showTerminal(true);
-  const result = await current.exec("sh", ["-c",
-    `uname -m
-ls /dev/dri
-eglinfo -B -p gbm 2>&1 | grep -E 'GBM platform|EGL vendor string|OpenGL ES profile renderer|eglinfo:' | head -6
-DISPLAY=:0 glxinfo -B | grep -E 'OpenGL renderer string|OpenGL version string'
-grep 'glamor X acceleration' /var/log/Xorg.0.log`], {
+  const result = await current.exec("sh", profile.graphicsProbe, {
     signal: AbortSignal.timeout(25_000),
   });
   terminal.line(result.stdout);
@@ -176,9 +176,17 @@ grep 'glamor X acceleration' /var/log/Xorg.0.log`], {
   if (vm === current && !shuttingDown) probe.disabled = false;
 }
 
+function updateProfileLabel() {
+  displayMessage.textContent = `Debian ARM64 · ${selectedProfile().name}`;
+}
+
+profileSelect.onchange = () => {
+  updateProfileLabel();
+  status.textContent = "Ready to start.";
+};
 toggle.onclick = () => showTerminal(Boolean(panel.hidden));
 stop.onclick = () => void shutdown().catch(report);
-probe.onclick = () => void checkGraphics().catch(error => {
+probe.onclick = () => void checkGraphics(selectedProfile()).catch(error => {
   if (!shuttingDown && vm) {
     report(error);
     probe.disabled = false;
@@ -198,7 +206,9 @@ void session().then(user => {
     event.preventDefault();
     status.textContent = "Shut down the desktop before signing out.";
   };
+  updateProfileLabel();
   status.textContent = "Ready to start.";
+  profileSelect.disabled = false;
   start.disabled = false;
-  start.onclick = () => void run(user);
+  start.onclick = () => void run(user, selectedProfile());
 }).catch(report);

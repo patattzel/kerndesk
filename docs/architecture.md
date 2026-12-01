@@ -18,11 +18,17 @@ exposes the DRM device to Mesa inside the guest. Xorg uses modesetting and
 glamor. The page presents the GPU scanout on a canvas and sends input to
 the guest's evdev devices. A separate vsock PTY drives the browser terminal.
 
-`src/web/guest.ts` defines the Debian distribution profile, including the
-image, guest startup recipe and package routes. Unkernel's disk, input,
-display and process APIs are independent of the distro. Another profile
-needs a compatible ARM64 root image, initial package sources, a startup
-recipe, and its own persistent storage ID.
+`src/web/profiles.ts` defines the Openbox and experimental Hyprland profiles
+with a common Debian image and package route. Each profile supplies a startup
+recipe, a graphics probe and a separate persistent storage ID.
+`src/web/guest.ts` boots either profile through Unkernel. Another distro needs
+a compatible ARM64 root image, package sources and a startup recipe.
+
+The Hyprland guest starts a VT-less seatd session to open VirtIO-GPU's DRM
+card. It populates the guest udev input database before launching the
+compositor so libinput can discover Unkernel's keyboard, mouse and tablet.
+Foot supplies a Wayland terminal inside the guest, while the browser canvas
+presents the compositor's scanout.
 
 The Debian image is read-only EROFS and fetched via HTTP ranges. Its SHA-256
 and Unkernel version are pinned together. Debian's package manager verifies
@@ -43,8 +49,8 @@ layout informed the Cloudron service and backup design.
 
 ## Browser disks and identity
 
-The storage key combines the distro and a stable identity derived from the
-verified OIDC issuer and subject. Local development uses a separate profile.
+The storage key combines the desktop profile and a stable identity derived
+from the verified OIDC issuer and subject. Local development uses a separate profile.
 KernDesk acquires a per-disk Web Lock before booting and holds it until the
 kernel exits. It selects OPFS where available and records guest writes in
 IndexedDB on browsers without OPFS. Existing disks keep their backend when

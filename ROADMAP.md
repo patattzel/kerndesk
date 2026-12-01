@@ -11,11 +11,11 @@
 
 ## Wayland and Hyprland
 
-- Exercise keyboard and mouse input in the direct DRM compositor session.
-  Verify rendering and input with a Wayland client attached.
-- Develop a repeatable guest session launcher for native Hyprland.
-  Exercise its nested backend against a compositor with `wl_compositor`
-  v6. Keep Debian and Xorg as the baseline during experiments.
+- Provide a native Hyprland profile with its own disk and verify pointer
+  motion, keyboard input and persistence with the Foot Wayland terminal.
+- Validate additional Wayland clients, desktop shortcuts and session
+  services. Exercise the nested backend against a compositor that provides
+  `wl_compositor` v6.
 - Run the graphics suite with a hardware browser adapter and with WebGPU
   unavailable. Check current Firefox and Safari when they meet the runtime
   requirements.

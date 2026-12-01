@@ -1,18 +1,9 @@
 import { checkSupport, createKernel, dataDiskInfo, opfsAvailable, type VkGpuAdapter } from "unkernel/web";
-import desktopScript from "../guest/desktop.sh?raw";
+import type { DesktopProfile } from "./profiles.js";
 
 export type Session = { storageId: string; name: string; sso: boolean };
 
-type DistroProfile = { id: string; image: string; desktopScript: string; packageRoutes: Record<string, string> };
-
-export const debian: DistroProfile = {
-  id: "debian",
-  image: "/distros/debian.erofs",
-  desktopScript,
-  packageRoutes: { "packages.kerndesk.test": "/packages/debian" },
-};
-
-export async function boot(profile: DistroProfile, session: Session, log: (line: string) => void, onDiskError: (error: unknown) => void) {
+export async function boot(profile: DesktopProfile, session: Session, log: (line: string) => void, onDiskError: (error: unknown) => void) {
   if (!crossOriginIsolated) throw new Error("Open KernDesk on HTTPS or localhost with cross-origin isolation.");
   const support = await checkSupport();
   if (!support.ok) throw new Error(support.problems.join("; "));

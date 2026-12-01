@@ -2,8 +2,9 @@
 
 KernDesk is a persistent Linux desktop that runs in the browser. Unkernel runs
 the Linux kernel as WebAssembly in a browser worker and executes ARM64 guest
-applications locally. The first desktop uses Debian 13, Xorg and Openbox.
-Mesa sends its graphics through VirtIO-GPU to the browser's WebGL2 renderer.
+applications locally. The default Debian 13 desktop uses Xorg and Openbox.
+An experimental Hyprland profile starts a Wayland desktop with Foot. Both use
+Mesa and VirtIO-GPU through the browser's WebGL2 renderer.
 
 ## Run locally
 
@@ -17,15 +18,15 @@ npm run build
 KERNDESK_LOCAL=1 npm start
 ```
 
-Open <http://localhost:3000> and select **Start desktop**. First boot installs
-desktop packages through the application's Debian mirror endpoint and may take
-several minutes. **Terminal** opens a guest shell and the startup log.
-**Check graphics** reports DRM devices, EGL, Mesa and Xorg acceleration. Click the
-display to send keys to Linux, and press **Ctrl+Esc** to return keyboard focus
-to the browser controls.
+Open <http://localhost:3000>, choose a **Desktop** profile, and select **Start
+desktop**. Each profile installs its own Debian packages on first boot, which
+can take several minutes. **Terminal** opens a guest shell and the startup log.
+**Check graphics** reports DRM and EGL, plus Xorg acceleration or Wayland
+outputs and input devices for the selected profile. Click the display to send
+keys to Linux. Press **Ctrl+Esc** to return focus to the browser controls.
 
-The guest's ext4 disk persists in OPFS or IndexedDB for your browser profile,
-app origin and sign-in identity. Select **Shut down** before closing the tab
+Each desktop profile has its own ext4 disk in OPFS or IndexedDB. Its files
+are tied to your browser profile, app origin and sign-in identity. Select **Shut down** before closing the tab
 so Linux can flush writes. Use a single tab per desktop. Browser storage
 eviction, site data deletion and changing app origins can make the disk
 unavailable.
@@ -57,9 +58,9 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The browser test uses the production build and a fresh browser disk. It
-installs Debian packages, verifies live GPU scanout and guest keyboard input,
-and checks that a guest file survives shutdown and reload.
+The Chromium tests boot both desktop profiles from fresh disks, install
+Debian packages, exercise the GPU display and guest input, and check that
+guest files survive shutdown and reload.
 
 - [Compatibility results and reproduction](docs/compatibility.md)
 - [Roadmap](ROADMAP.md)

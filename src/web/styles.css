@@ -34,7 +34,8 @@ p { margin: 0; color: var(--muted); }
 a { color: var(--accent); }
 main { width: min(100%, 70rem); margin-inline: auto; padding: 1.5rem 1rem; }
 .toolbar { display: flex; flex-wrap: wrap; gap: .5rem; }
-button {
+.desktop-profile { display: flex; align-items: center; gap: .5rem; }
+button, select {
   font: inherit;
   color: inherit;
   background: #202d33;
@@ -43,9 +44,9 @@ button {
   padding: .5rem .75rem;
   min-height: 2.75rem;
 }
-button:enabled { cursor: pointer; }
-button:enabled:hover { border-color: var(--muted); }
-button:disabled { color: #94a3a6; }
+button:enabled, select:enabled { cursor: pointer; }
+button:enabled:hover, select:enabled:hover { border-color: var(--muted); }
+button:disabled, select:disabled { color: #94a3a6; }
 #start:enabled { background: var(--accent); color: #101e1a; font-weight: 650; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 #status { min-height: 1.5rem; margin-block: .75rem; }
