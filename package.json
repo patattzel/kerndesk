@@ -1,6 +1,6 @@
 {
   "name": "kerndesk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Persistent browser-native Linux desktops powered by Unkernel",
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",

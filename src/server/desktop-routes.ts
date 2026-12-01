@@ -92,6 +92,55 @@ export function desktopRoutes(disks: ManagedDisks, readSession: (req: Request) =
   });
 
   if (disks.options.mode === "browser") {
+    const maxHttpRange = 4 * 1024 * 1024;
+    router.get("/disk-image", async (req, res) => {
+      const rangeHeader = req.get("range");
+      const leaseToken = token(req) ?? (typeof req.query.lease === "string" ? req.query.lease : undefined);
+      const result = await disks.withActiveBrowserLease(res.locals.account, leaseToken, async lease => {
+        if (!rangeHeader) {
+          throw new DesktopError(416, "Range header is required for virtual disk image access.");
+        }
+        const match = /^bytes=(\d+)-(\d*)$/.exec(rangeHeader.trim());
+        if (!match) {
+          throw new DesktopError(416, "Invalid byte range.");
+        }
+        const start = Number(match[1]);
+        const requestedEnd = match[2] ? Number(match[2]) : Math.min(lease.size - 1, start + maxHttpRange - 1);
+        const end = Math.min(requestedEnd, lease.size - 1);
+        const length = end - start + 1;
+        if (
+          !Number.isSafeInteger(start) ||
+          !Number.isSafeInteger(end) ||
+          start < 0 ||
+          start >= lease.size ||
+          end < start ||
+          length > maxHttpRange
+        ) {
+          res.set("Content-Range", `bytes */${lease.size}`);
+          throw new DesktopError(416, "Requested byte range is out of bounds.");
+        }
+        const file = await ensureHandle(lease);
+        const bytes = Buffer.alloc(length);
+        let done = 0;
+        while (done < length) {
+          const read = await file.read(bytes, done, length - done, start + done);
+          if (!read.bytesRead) throw new Error("Short virtual disk read.");
+          done += read.bytesRead;
+        }
+        return { bytes, start, end, size: lease.size, etag: lease.etag ?? `"kd-${lease.size}"` };
+      });
+      res
+        .status(206)
+        .set({
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes ${result.start}-${result.end}/${result.size}`,
+          "Content-Length": String(result.bytes.length),
+          ETag: result.etag,
+          "Cache-Control": "private, no-cache",
+        })
+        .type("application/octet-stream")
+        .send(result.bytes);
+    });
     router.get("/disk", async (req, res) => {
       const payload = await disks.withLease(res.locals.account, token(req), async lease => {
         const { offset, length } = transfer(req, lease.size);

@@ -141,10 +141,10 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       return;
     }
 
-    // Briefly yield during rapid keystrokes on software llvmpipe, then refresh immediately.
+    // Briefly yield during rapid keystrokes on software llvmpipe, then refresh quickly.
     const now = Date.now();
-    if (wasReady && now - lastKeyAt < 220) {
-      scheduleFrame(120);
+    if (wasReady && now - lastKeyAt < 50) {
+      scheduleFrame(45);
       return;
     }
 
@@ -152,7 +152,7 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
     if (wasReady && seq === lastSeq) {
       unchangedCount = Math.min(unchangedCount + 1, 8);
       vm.requestFrame();
-      scheduleFrame(Math.min(450, 140 + unchangedCount * 60));
+      scheduleFrame(Math.min(350, 60 + unchangedCount * 40));
       return;
     }
 
@@ -164,7 +164,7 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
         lastRaw = null;
         sendIdle();
       }
-      scheduleFrame(300);
+      scheduleFrame(250);
       return;
     }
     if (!wasReady) {
@@ -175,7 +175,7 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
     const rawBytes = Buffer.from(frame.data.buffer, frame.data.byteOffset, frame.data.byteLength);
     if (lastRaw && frame.width === lastW && frame.height === lastH && Buffer.compare(rawBytes, lastRaw) === 0) {
       unchangedCount = Math.min(unchangedCount + 1, 8);
-      scheduleFrame(Math.min(550, 180 + unchangedCount * 80));
+      scheduleFrame(Math.min(400, 80 + unchangedCount * 45));
       return;
     }
 
@@ -198,7 +198,7 @@ function handleHostedDisplayWs(ws: WebSocket, disks: ManagedDisks, owner: string
       .catch(() => {})
       .finally(() => {
         pumping = false;
-        scheduleFrame(140);
+        scheduleFrame(45);
       });
   };
 

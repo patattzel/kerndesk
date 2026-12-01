@@ -1,5 +1,5 @@
-import { F_FLUSH, FlushTracker, type BlockDevice, type Evdev } from "unkernel/web";
-import { attachInput, type DesktopInput } from "./display.js";
+import { F_FLUSH, FlushTracker, IdbStore, type BlockDevice } from "unkernel/web";
+import { attachInput, sendKeyChord, type DesktopInput, type SuperAliasMode } from "./display.js";
 import type { DesktopKeyboardLayout } from "./desktop-keys.js";
 
 export type Runtime = {
@@ -66,7 +66,8 @@ export class DesktopConnection {
     readonly size: number,
     readonly reconnected: boolean,
     readonly ready: boolean,
-    readonly bootMs?: number
+    readonly bootMs?: number,
+    readonly etag?: string
   ) {}
 
   static async status(): Promise<DesktopServerStatus | null> {
@@ -87,16 +88,28 @@ export class DesktopConnection {
     const data = (await response.json()) as {
       token: string;
       size: number;
+      etag?: string;
       reconnected?: boolean;
       ready?: boolean;
       bootMs?: number;
     };
-    return new DesktopConnection(data.token, data.size, Boolean(data.reconnected), Boolean(data.ready), data.bootMs);
+    return new DesktopConnection(
+      data.token,
+      data.size,
+      Boolean(data.reconnected),
+      Boolean(data.ready),
+      data.bootMs,
+      data.etag
+    );
   }
 
   wsDisplayUrl(): string {
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     return `${proto}//${location.host}/ws/desktop/display?token=${encodeURIComponent(this.token)}`;
+  }
+
+  diskImageUrl(): string {
+    return `${location.origin}${api}/disk-image`;
   }
 
   async request(path: string, options: RequestInit = {}) {
@@ -306,6 +319,90 @@ export class CloudDisk implements BlockDevice {
   }
 }
 
+export interface OverlaySyncResult {
+  blocksSynced: number;
+  bytesSynced: number;
+}
+
+/**
+ * Flush only the dirty 4 KiB blocks written into Unkernel's worker-mode HttpDisk
+ * IndexedDB overlay back to Cloudron's authoritative omarchy.ext4, coalescing
+ * contiguous blocks into up to 2 MiB PUT requests followed by fsync.
+ */
+export async function syncCloudOverlay(
+  storeName: string,
+  connection: DesktopConnection,
+  opts: { clearAfterSync?: boolean } = {}
+): Promise<OverlaySyncResult> {
+  if (typeof indexedDB === "undefined") return { blocksSynced: 0, bytesSynced: 0 };
+  const store = new IdbStore(storeName);
+  let blocksSynced = 0;
+  let bytesSynced = 0;
+  const maxBlocksPerChunk = Math.floor(maxTransfer / PAGE_SIZE);
+
+  try {
+    let cursor = 0;
+    let runStart = -1;
+    let runBlocks: Uint8Array[] = [];
+
+    const flushRun = async () => {
+      if (runStart < 0 || runBlocks.length === 0) return;
+      const offset = runStart * PAGE_SIZE;
+      const maxBytes = Math.min(runBlocks.length * PAGE_SIZE, connection.size - offset);
+      if (maxBytes <= 0) {
+        runStart = -1;
+        runBlocks = [];
+        return;
+      }
+      const payload = new Uint8Array(maxBytes);
+      for (let i = 0; i < runBlocks.length; i++) {
+        const block = runBlocks[i];
+        const dst = i * PAGE_SIZE;
+        if (dst >= maxBytes) break;
+        if (block.length > 0) {
+          payload.set(block.subarray(0, Math.min(block.length, maxBytes - dst)), dst);
+        }
+      }
+      await connection.request(`/disk?offset=${offset}&length=${payload.length}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: payload,
+      });
+      blocksSynced += runBlocks.length;
+      bytesSynced += payload.length;
+      runStart = -1;
+      runBlocks = [];
+    };
+
+    for (;;) {
+      const batch = await store.range(cursor, 512);
+      if (batch.length === 0) break;
+      for (const [blockIdx, data] of batch) {
+        if (
+          runStart >= 0 &&
+          (blockIdx !== runStart + runBlocks.length || runBlocks.length >= maxBlocksPerChunk)
+        ) {
+          await flushRun();
+        }
+        if (runStart < 0) runStart = blockIdx;
+        runBlocks.push(data);
+        cursor = blockIdx + 1;
+      }
+    }
+    await flushRun();
+
+    if (blocksSynced > 0) {
+      await connection.request("/flush", { method: "POST" });
+    }
+    if (opts.clearAfterSync) {
+      await store.clear();
+    }
+    return { blocksSynced, bytesSynced };
+  } finally {
+    await store.close();
+  }
+}
+
 type InputEvent = ["key" | "button", number, boolean] | ["move", number, number] | ["wheel", number] | ["release"];
 
 export interface HostedDisplayCallbacks {
@@ -316,6 +413,9 @@ export interface HostedDisplayCallbacks {
   onThemes?: (data: { current: string; themes: string[] }) => void;
   onClipboardData?: (text: string) => void;
   onNotice?: (message: string, kind?: "info" | "success" | "error") => void;
+  getSuperAlias?: () => SuperAliasMode;
+  getStickySuper?: () => boolean;
+  onStickySuperConsumed?: () => void;
 }
 
 export interface HostedDisplayHandle {
@@ -328,6 +428,7 @@ export interface HostedDisplayHandle {
   setTheme: (theme: string) => void;
   resize: (width: number, height: number) => void;
   releaseAll: () => void;
+  sendChord: (codes: readonly number[]) => Promise<void>;
 }
 
 export function attachHostedDisplay(
@@ -452,6 +553,9 @@ export function attachHostedDisplay(
     onCopyShortcut: () => {
       sendWsJson({ type: "clipboardGet" });
     },
+    getSuperAlias: cb.getSuperAlias,
+    getStickySuper: cb.getStickySuper,
+    onStickySuperConsumed: cb.onStickySuperConsumed,
   });
 
   async function drawHttpLoop() {
@@ -592,5 +696,6 @@ export function attachHostedDisplay(
     releaseAll: () => {
       input.releaseAll();
     },
+    sendChord: codes => sendKeyChord(input, codes),
   };
 }

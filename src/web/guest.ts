@@ -25,6 +25,46 @@ export interface BootOptions {
   connection?: DesktopConnection;
 }
 
+export function browserHasJspi(): boolean {
+  const wasm = (globalThis as unknown as { WebAssembly?: { Suspending?: unknown; promising?: unknown } }).WebAssembly;
+  return typeof wasm?.Suspending === "function" && typeof wasm?.promising === "function";
+}
+
+export function jspiHelpMessage(): string {
+  const isEdge = /Edg\//.test(navigator.userAgent);
+  if (isEdge) {
+    return (
+      "WebAssembly JSPI is disabled in Microsoft Edge. " +
+      "Click the lock/shield icon in Edge's address bar and turn off \"Enhance your security on this site\" (or enable edge://flags/#enable-experimental-webassembly-jspi), then reload — " +
+      "or set KERNDESK_EXECUTION=cloudron in /app/data/env.sh to run Omarchy on your Cloudron server."
+    );
+  }
+  return (
+    "This browser does not expose WebAssembly JSPI (WebAssembly.Suspending / WebAssembly.promising). " +
+    "Use an up-to-date Chromium/Edge browser for local browser execution, or set KERNDESK_EXECUTION=cloudron in /app/data/env.sh to run Omarchy on your Cloudron server."
+  );
+}
+
+function detectWebGlRenderer(): { renderer: string; isSoftware: boolean } {
+  const canvas = document.createElement("canvas");
+  const gl = canvas.getContext("webgl2");
+  if (!gl) throw new Error("This desktop requires WebGL2.");
+  let renderer = "WebGL2";
+  try {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    if (ext) {
+      const raw = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+      if (typeof raw === "string" && raw.trim()) renderer = raw.trim();
+    }
+  } catch {
+    // ignore
+  } finally {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  const isSoftware = /swiftshader|llvmpipe|softpipe|microsoft basic render|warp/i.test(renderer);
+  return { renderer, isSoftware };
+}
+
 export async function boot({
   profile,
   session,
@@ -36,6 +76,8 @@ export async function boot({
   connection,
 }: BootOptions) {
   if (!crossOriginIsolated) throw new Error("Open KernDesk on HTTPS or localhost with cross-origin isolation.");
+  if (!browserHasJspi()) throw new Error(jspiHelpMessage());
+
   let image = profile.image;
   if (profile.missingImageMessage) {
     const exists = async (url: string) => {
@@ -49,18 +91,33 @@ export async function boot({
   }
   const support = await checkSupport();
   if (!support.ok) throw new Error(support.problems.join("; "));
-  const canvas = document.createElement("canvas");
-  const gl = canvas.getContext("webgl2");
-  if (!gl) throw new Error("This desktop requires WebGL2.");
-  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  const { renderer: glRenderer, isSoftware: isSoftwareGpu } = detectWebGlRenderer();
 
   const name = `kerndesk-${profile.id}-${session.storageId}`;
   let backend: "opfs" | "idb" | "server" = "server";
   let disk: DiskSpec | CloudDisk;
   let cloudDisk: CloudDisk | undefined;
+  let cloudOverlayStore: string | undefined;
+  let useWorker = true;
+
   if (connection) {
-    cloudDisk = new CloudDisk(connection, onDiskError);
-    disk = cloudDisk;
+    if (typeof indexedDB !== "undefined") {
+      // Worker-compatible HttpDisk (256 KiB chunks + 4 MiB read-ahead + local IndexedDB CoW overlay).
+      // Unlocks worker: true + SMP multi-core execution off the main UI thread with zero HTTPS write stalls.
+      // Dirty 4 KiB blocks are flushed back to Cloudron via syncCloudOverlay() on periodic sync and shutdown.
+      cloudOverlayStore = `kerndesk-cloud-${session.storageId}`;
+      disk = {
+        kind: "http",
+        url: connection.diskImageUrl(),
+        persist: cloudOverlayStore,
+        chunkSize: 262144,
+      };
+      useWorker = true;
+    } else {
+      cloudDisk = new CloudDisk(connection, onDiskError);
+      disk = cloudDisk;
+      useWorker = false;
+    }
   } else {
     const canUseOpfs = await opfsAvailable();
     const [opfs, idb] = await Promise.all([
@@ -105,9 +162,13 @@ export async function boot({
     Object.entries(profile.packageRoutes).map(([host, path]) => [host, new URL(path, location.origin).href])
   );
 
+  const hwThreads = navigator.hardwareConcurrency || 4;
+  const cpus = useWorker ? Math.min(4, Math.max(2, Math.floor(hwThreads / 2))) : 1;
+
   const options: CreateKernelOptions = {
-    cpus: connection ? 1 : 2,
-    memoryMiB: 768,
+    cpus,
+    memoryMiB: 1536,
+    memoryFallbackMiB: [1024, 768],
     distro: new URL(image, location.origin).href,
     display: display ?? { width: 1024, height: 640 },
     gl: { eager: true },
@@ -128,7 +189,8 @@ export async function boot({
     onDiskError: (_index, error) => onDiskError(error),
   };
 
-  const vm = await (connection ? createKernel(options) : createKernel({ ...options, worker: true })).catch(error => {
+  log(`[host] Booting ${cpus} vCPU (${useWorker ? "SMP worker" : "main thread"}), GL: ${glRenderer}`);
+  const vm = await (useWorker ? createKernel({ ...options, worker: true, shared: true }) : createKernel(options)).catch(error => {
     device?.destroy();
     audio?.close?.();
     throw error;
@@ -137,5 +199,16 @@ export async function boot({
     device?.destroy();
     audio?.close?.();
   });
-  return { vm, backend, audio, cloudDisk, localDisk: "disks" in vm ? vm.disks[0] : undefined };
+  const vmDisks = "disks" in vm && Array.isArray(vm.disks) ? (vm.disks as { persistent?: boolean; notice?: string }[]) : undefined;
+  return {
+    vm,
+    backend,
+    audio,
+    cloudDisk,
+    cloudOverlayStore,
+    cpus,
+    glRenderer,
+    isSoftwareGpu,
+    localDisk: vmDisks?.[0],
+  };
 }

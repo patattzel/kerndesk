@@ -295,3 +295,68 @@ test("WebSocket Wisp relay enforces Origin and session authentication and comple
   }
 });
 
+test("browser disk-image endpoint enforces active lease and serves HTTP 206 Range with ETag", async () => {
+  const root = await mkdtemp(join(tmpdir(), "kerndesk-range-test-"));
+  const image = join(root, "omarchy.erofs");
+  await writeFile(image, "stub-image");
+  const disks = new ManagedDisks({ root, image, mode: "browser", memoryMiB: 1024, hostSlots: 1 });
+  const server = createApp({ webRoot: root, config: null, localMode: true, disks }).listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const base = `http://127.0.0.1:${address.port}`;
+
+    // No active lease -> 409
+    const noLease = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } });
+    assert.equal(noLease.status, 409);
+
+    // Acquire browser lease
+    const openRes = await fetch(`${base}/api/desktop/session`, {
+      method: "POST",
+      headers: { Origin: base, "Content-Type": "application/json" },
+      body: "{}",
+    });
+    assert.equal(openRes.status, 201);
+    const { token, size, etag } = (await openRes.json()) as { token: string; size: number; etag: string };
+    assert(size > 4096);
+    assert.match(etag, /^"kd-/);
+
+    // Write a marker block via PUT /disk and read it back via GET /disk-image Range
+    const block = new Uint8Array(4096);
+    block.set(new TextEncoder().encode("KERNDESK_SMP_OK"), 0);
+    const put = await fetch(`${base}/api/desktop/disk?offset=0&length=4096`, {
+      method: "PUT",
+      headers: { Origin: base, "X-KernDesk-Lease": token, "Content-Type": "application/octet-stream" },
+      body: block,
+    });
+    assert.equal(put.status, 204);
+
+    const rangeRes = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } });
+    assert.equal(rangeRes.status, 206);
+    assert.equal(rangeRes.headers.get("content-range"), `bytes 0-4095/${size}`);
+    assert.equal(rangeRes.headers.get("etag"), etag);
+    const got = new Uint8Array(await rangeRes.arrayBuffer());
+    assert.equal(got.length, 4096);
+    assert.equal(new TextDecoder().decode(got.subarray(0, 15)), "KERNDESK_SMP_OK");
+
+    // Out-of-bounds range -> 416
+    const oob = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: `bytes=${size}-${size + 10}` } });
+    assert.equal(oob.status, 416);
+
+    // Release lease -> subsequent disk-image read fails with 409
+    const closeRes = await fetch(`${base}/api/desktop/session`, {
+      method: "DELETE",
+      headers: { Origin: base, "X-KernDesk-Lease": token },
+    });
+    assert.equal(closeRes.status, 200);
+    const afterClose = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } });
+    assert.equal(afterClose.status, 409);
+  } finally {
+    await disks.close();
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+

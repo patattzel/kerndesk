@@ -29,8 +29,11 @@ test("cloudron:verify validates repository Cloudron Community App metadata and t
 
 test("cloudron:changelog extracts the current version section from CHANGELOG.md", async () => {
   const { stdout } = await runScript(["--changelog"]);
-  assert.match(stdout, /Omarchy 4\.5/);
+  assert.match(stdout, /^-\s+\S+/m);
   assert.doesNotMatch(stdout, /^# Changelog/m);
+
+  const v010 = await runScript(["--changelog", "0.1.0"]);
+  assert.match(v010.stdout, /Omarchy 4\.5/);
 
   await assert.rejects(
     () => runScript(["--changelog", "9.9.9"]),

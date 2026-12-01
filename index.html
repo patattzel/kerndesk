@@ -93,14 +93,17 @@
 
       <select id="kbd-select" class="bar-select bar-select-compact" aria-label="Keyboard layout" title="Keyboard layout (auto-detected)" hidden></select>
 
+      <button type="button" id="btn-sync" class="bar-btn bar-btn-icon" title="Sync disk changes to Cloudron now" hidden>Sync</button>
+      <button type="button" id="btn-fx" class="bar-btn bar-btn-icon" title="Toggle Hyprland animations &amp; blur" hidden>FX: Fast</button>
+      <button type="button" id="btn-shortcuts" class="bar-btn bar-btn-icon" title="Omarchy keyboard shortcuts &amp; Super key mapping" hidden>⌘ Keys</button>
       <button type="button" id="btn-paste" class="bar-btn bar-btn-icon" title="Paste clipboard into desktop" hidden>Paste</button>
       <button type="button" id="btn-copy" class="bar-btn bar-btn-icon" title="Copy desktop clipboard to browser" hidden>Copy</button>
       <button type="button" id="btn-audio" class="bar-btn bar-btn-icon" title="Toggle desktop audio" hidden>Audio</button>
-      <button type="button" id="btn-release" class="bar-btn bar-btn-icon" title="Release stuck modifier keys" hidden>Keys</button>
+      <button type="button" id="btn-release" class="bar-btn bar-btn-icon" title="Release stuck modifier keys" hidden>Reset</button>
 
       <button type="button" id="probe" class="bar-btn" disabled>Check graphics</button>
       <button type="button" id="terminal-toggle" class="bar-btn" aria-expanded="false" aria-controls="terminal-panel">Terminal</button>
-      <button type="button" id="btn-fullscreen" class="bar-btn bar-btn-icon" title="Toggle fullscreen (Ctrl+Esc to release focus)" aria-label="Fullscreen">⛶</button>
+      <button type="button" id="btn-fullscreen" class="bar-btn bar-btn-icon" title="Fullscreen + capture Super/Alt/Ctrl shortcuts (hold Esc to exit)" aria-label="Fullscreen">⛶</button>
     </div>
   </header>
 
@@ -118,7 +121,7 @@
           <div class="splash-heading">
             <p class="splash-kicker" id="splash-kicker">OMARCHY · WAYLAND · CLOUDRON OIDC</p>
             <p id="display-message" class="splash-title">Arch Linux ARM · Omarchy 4.5</p>
-            <p class="splash-sub" id="splash-sub">Hyprland Wayland · 24 Omarchy Themes · VirtIO-GPU · SSRF-Safe Internet</p>
+            <p class="splash-sub" id="splash-sub">Hyprland Wayland · SMP Multi-Core · Floating Dock · Keyboard Shortcuts · Cloudron Disk</p>
           </div>
 
           <div class="splash-actions" id="splash-actions">
@@ -148,11 +151,11 @@
           </div>
 
           <div class="shortcut-strip" id="shortcut-strip">
-            <span><kbd>Super</kbd>+<kbd>Space</kbd> Apps</span>
-            <span><kbd>Super</kbd>+<kbd>↵</kbd> Terminal</span>
-            <span><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> Files</span>
-            <span><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> Browser</span>
-            <span><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> Neovim</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> Apps</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>↵</kbd> Terminal</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> Close</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1–4</kbd> Workspaces</span>
+            <span><kbd>⛶</kbd> Fullscreen locks <kbd>Super</kbd></span>
             <span><kbd>Ctrl</kbd>+<kbd>Esc</kbd> Leave canvas</span>
           </div>
         </div>
@@ -168,6 +171,105 @@
         <span id="hud-transport">WebGL2</span>
         <span class="hud-sep" id="hud-net-sep" hidden>·</span>
         <span id="hud-net" hidden>Wisp Net</span>
+        <span class="hud-sep" id="hud-lock-sep" hidden>·</span>
+        <span id="hud-lock" class="hud-lock-badge" hidden>⌨ Keys Locked</span>
+      </div>
+
+      <div class="floating-dock-zone" id="floating-dock-zone" hidden>
+        <nav class="floating-dock" id="floating-dock" aria-label="Omarchy desktop dock">
+          <button type="button" class="fdock-btn" data-app="launcher" title="Applications (Super+Space / Ctrl+Alt+Space)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+            <span>Apps</span>
+          </button>
+          <button type="button" class="fdock-btn" data-app="terminal" title="Foot Terminal (Super+Return / Ctrl+Alt+Enter)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span>Foot</span>
+          </button>
+          <button type="button" class="fdock-btn" data-app="files" title="Files (Super+Shift+F)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Files</span>
+          </button>
+          <button type="button" class="fdock-btn" data-app="browser" title="Omarchy Browser (Super+Shift+B)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="21.17" y1="8" x2="12" y2="8"/><line x1="3.95" y1="6.06" x2="8.54" y2="14"/><line x1="10.88" y1="21.94" x2="15.46" y2="14"/></svg>
+            <span>Web</span>
+          </button>
+          <button type="button" class="fdock-btn" data-app="editor" title="Neovim (Super+Shift+N)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+            <span>Nvim</span>
+          </button>
+          <button type="button" class="fdock-btn" data-app="monitor" title="System Monitor (Super+Shift+T)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            <span>btop</span>
+          </button>
+          <button type="button" class="fdock-btn" data-app="office" title="LibreOffice (Super+Shift+O)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>Office</span>
+          </button>
+
+          <div class="fdock-sep" aria-hidden="true"></div>
+
+          <div class="fdock-workspaces" aria-label="Hyprland workspaces">
+            <button type="button" class="fdock-ws" data-ws="1" title="Workspace 1 (Super+1)">1</button>
+            <button type="button" class="fdock-ws" data-ws="2" title="Workspace 2 (Super+2)">2</button>
+            <button type="button" class="fdock-ws" data-ws="3" title="Workspace 3 (Super+3)">3</button>
+            <button type="button" class="fdock-ws" data-ws="4" title="Workspace 4 (Super+4)">4</button>
+          </div>
+
+          <div class="fdock-sep" aria-hidden="true"></div>
+
+          <button type="button" class="fdock-btn fdock-super" id="dock-super" aria-pressed="false" title="Sticky Super key: click, then press any key (e.g. Space, Enter, W, 1–4)">
+            <span>❖ Super</span>
+          </button>
+          <button type="button" class="fdock-btn" id="dock-shortcuts" title="Keyboard shortcuts &amp; Super key settings">
+            <span>⌘</span>
+          </button>
+          <button type="button" class="fdock-btn" id="dock-fullscreen" title="Fullscreen + capture real Super/Alt/Ctrl keys">
+            <span>⛶</span>
+          </button>
+          <button type="button" class="fdock-btn fdock-pin" id="dock-autohide" aria-pressed="false" title="Toggle dock auto-hide">
+            <span>⌄</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="shortcuts-popover" id="shortcuts-popover" role="dialog" aria-label="Omarchy keyboard shortcuts" hidden>
+        <div class="sp-header">
+          <strong>Omarchy Shortcuts &amp; Keyboard Capture</strong>
+          <button type="button" class="bar-btn bar-btn-icon" id="sp-close" aria-label="Close shortcuts">✕</button>
+        </div>
+
+        <div class="sp-settings">
+          <label class="sp-row">
+            <span>Windowed Super key:</span>
+            <select id="super-alias-select" class="bar-select bar-select-compact">
+              <option value="ctrl-alt">Ctrl+Alt → Super (CH/DE safe)</option>
+              <option value="alt-left">Left Alt → Super</option>
+              <option value="native">Native Super only</option>
+            </select>
+          </label>
+          <div class="sp-row">
+            <span id="sp-lock-hint">Fullscreen captures real <kbd>Super</kbd>, <kbd>Alt+Tab</kbd>, <kbd>Ctrl+W</kbd></span>
+            <button type="button" id="sp-fullscreen-btn" class="bar-btn bar-btn-primary">Fullscreen + Lock Keys</button>
+          </div>
+        </div>
+
+        <div class="sp-grid">
+          <button type="button" class="sp-item" data-chord="super+space"><span>App Launcher</span><kbd>Super+Space</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+enter"><span>Terminal (Foot)</span><kbd>Super+↵</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+w"><span>Close Window</span><kbd>Super+W</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+f"><span>Fullscreen Window</span><kbd>Super+F</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+v"><span>Toggle Floating</span><kbd>Super+V</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+1"><span>Workspace 1</span><kbd>Super+1</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+2"><span>Workspace 2</span><kbd>Super+2</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+3"><span>Workspace 3</span><kbd>Super+3</kbd></button>
+          <button type="button" class="sp-item" data-chord="super+4"><span>Workspace 4</span><kbd>Super+4</kbd></button>
+          <button type="button" class="sp-item" data-app="files"><span>Files (Nautilus)</span><kbd>Super+Shift+F</kbd></button>
+          <button type="button" class="sp-item" data-app="browser"><span>Browser</span><kbd>Super+Shift+B</kbd></button>
+          <button type="button" class="sp-item" data-app="editor"><span>Neovim</span><kbd>Super+Shift+N</kbd></button>
+          <button type="button" class="sp-item" data-app="monitor"><span>System Monitor</span><kbd>Super+Shift+T</kbd></button>
+          <button type="button" class="sp-item" data-app="office"><span>LibreOffice</span><kbd>Super+Shift+O</kbd></button>
+          <button type="button" class="sp-item" data-app="wallpaper"><span>Next Wallpaper</span><kbd>Super+Ctrl+Space</kbd></button>
+        </div>
       </div>
     </section>
 

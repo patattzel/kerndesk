@@ -2,6 +2,7 @@ import type { AudioOut, KernelHandle } from "unkernel/web";
 import {
   attachHostedDisplay,
   DesktopConnection,
+  syncCloudOverlay,
   type HostedDisplayHandle,
   type OmarchyAppAction,
   type Runtime,
@@ -13,8 +14,15 @@ import {
   layoutSpec,
   type DesktopKeyboardLayout,
 } from "./desktop-keys.js";
-import { attachDisplay } from "./display.js";
-import { boot, type Session } from "./guest.js";
+import {
+  attachDisplay,
+  LINUX_KEY,
+  lockFullscreenKeys,
+  sendKeyChord,
+  unlockFullscreenKeys,
+  type SuperAliasMode,
+} from "./display.js";
+import { boot, browserHasJspi, jspiHelpMessage, type Session } from "./guest.js";
 import { hyprland, omarchy, openbox, type DesktopProfile } from "./profiles.js";
 import { createTerminal } from "./terminal.js";
 import "./styles.css";
@@ -40,11 +48,25 @@ const themeSelect = element<HTMLSelectElement>("theme-select");
 const wallpaperBtn = element<HTMLButtonElement>("btn-wallpaper");
 const resolutionSelect = element<HTMLSelectElement>("resolution-select");
 const kbdSelect = element<HTMLSelectElement>("kbd-select");
+const syncBtn = element<HTMLButtonElement>("btn-sync");
+const fxBtn = element<HTMLButtonElement>("btn-fx");
+const shortcutsBtn = element<HTMLButtonElement>("btn-shortcuts");
 const pasteBtn = element<HTMLButtonElement>("btn-paste");
 const copyBtn = element<HTMLButtonElement>("btn-copy");
 const audioBtn = element<HTMLButtonElement>("btn-audio");
 const releaseBtn = element<HTMLButtonElement>("btn-release");
 const fullscreenBtn = element<HTMLButtonElement>("btn-fullscreen");
+const floatingDockZone = element("floating-dock-zone");
+const floatingDock = element("floating-dock");
+const dockSuperBtn = element<HTMLButtonElement>("dock-super");
+const dockShortcutsBtn = element<HTMLButtonElement>("dock-shortcuts");
+const dockFullscreenBtn = element<HTMLButtonElement>("dock-fullscreen");
+const dockAutohideBtn = element<HTMLButtonElement>("dock-autohide");
+const shortcutsPopover = element("shortcuts-popover");
+const spCloseBtn = element<HTMLButtonElement>("sp-close");
+const superAliasSelect = element<HTMLSelectElement>("super-alias-select");
+const spFullscreenBtn = element<HTMLButtonElement>("sp-fullscreen-btn");
+const spLockHint = element("sp-lock-hint");
 const warmBanner = element("warm-banner");
 const warmBannerMeta = element("warm-banner-meta");
 const bootProgress = element("boot-progress");
@@ -57,6 +79,8 @@ const hudFps = element("hud-fps");
 const hudTransport = element("hud-transport");
 const hudNetSep = element("hud-net-sep");
 const hudNet = element("hud-net");
+const hudLockSep = element("hud-lock-sep");
+const hudLock = element("hud-lock");
 const toastHost = element("toast-host");
 
 const terminal = createTerminal(element("terminal"));
@@ -65,6 +89,13 @@ let audioOut: AudioOut | undefined;
 let hostedHandle: HostedDisplayHandle | undefined;
 let runtime: Runtime = { mode: "browser", storage: "local" };
 let stopHosted: (() => Promise<void>) | undefined;
+let activeCloudConnection: DesktopConnection | undefined;
+let activeCloudOverlayStore: string | undefined;
+let syncingOverlay = false;
+let fxFull = false;
+let stickySuper = false;
+let superAlias: SuperAliasMode = "ctrl-alt";
+let keysLocked = false;
 const profiles = new Map([
   ["openbox", openbox],
   ["hyprland", hyprland],
@@ -77,6 +108,21 @@ let currentLayout: DesktopKeyboardLayout = "us";
 let bootStartMs = 0;
 let bootTimerInterval = 0;
 let currentUser: Session | null = null;
+
+// Restore persisted desktop UX preferences
+try {
+  const savedAlias = localStorage.getItem("kerndesk:superAlias");
+  if (savedAlias === "ctrl-alt" || savedAlias === "alt-left" || savedAlias === "native") {
+    superAlias = savedAlias;
+    superAliasSelect.value = savedAlias;
+  }
+  if (localStorage.getItem("kerndesk:dockAutohide") === "1") {
+    floatingDockZone.dataset.autohide = "true";
+    dockAutohideBtn.setAttribute("aria-pressed", "true");
+  }
+} catch {
+  // ignore
+}
 
 // Populate keyboard layout selector
 kbdSelect.innerHTML = DESKTOP_KEYBOARD_LAYOUTS.map(
@@ -130,10 +176,34 @@ function stopBootTimer() {
   bootTimerInterval = 0;
 }
 
+function setStickySuper(next: boolean) {
+  stickySuper = next;
+  dockSuperBtn.setAttribute("aria-pressed", String(next));
+}
+
+function setKeysLocked(locked: boolean) {
+  keysLocked = locked;
+  hudLockSep.hidden = !(active && locked);
+  hudLock.hidden = !(active && locked);
+  spLockHint.textContent = locked
+    ? "Keyboard locked — Super, Alt+Tab, and Ctrl+W go straight to Omarchy (hold Esc to exit)"
+    : "Fullscreen captures real Super, Alt+Tab, and Ctrl+W";
+  spFullscreenBtn.textContent = document.fullscreenElement ? "Exit Fullscreen" : "Fullscreen + Lock Keys";
+}
+
 function setRunningControls(visible: boolean, isOmarchy: boolean, isBrowser: boolean) {
   omarchyDock.hidden = !(visible && isOmarchy);
+  floatingDockZone.hidden = !(visible && isOmarchy);
+  if (!visible) {
+    shortcutsPopover.hidden = true;
+    setStickySuper(false);
+    setKeysLocked(false);
+  }
   themeSelect.hidden = !(visible && isOmarchy);
   wallpaperBtn.hidden = !(visible && isOmarchy);
+  syncBtn.hidden = !(visible && isBrowser && Boolean(activeCloudOverlayStore));
+  fxBtn.hidden = !(visible && isOmarchy && isBrowser);
+  shortcutsBtn.hidden = !(visible && isOmarchy);
   resolutionSelect.hidden = !visible;
   kbdSelect.hidden = !visible;
   pasteBtn.hidden = !visible;
@@ -143,6 +213,57 @@ function setRunningControls(visible: boolean, isOmarchy: boolean, isBrowser: boo
   hudTelemetry.hidden = !visible;
   hudNetSep.hidden = !(visible && runtime.wisp);
   hudNet.hidden = !(visible && runtime.wisp);
+  hudLockSep.hidden = !(visible && keysLocked);
+  hudLock.hidden = !(visible && keysLocked);
+}
+
+const SHORTCUT_CHORDS: Record<string, readonly number[]> = {
+  "super+space": [LINUX_KEY.LEFTMETA, LINUX_KEY.SPACE],
+  "super+enter": [LINUX_KEY.LEFTMETA, LINUX_KEY.ENTER],
+  "super+w": [LINUX_KEY.LEFTMETA, LINUX_KEY.W],
+  "super+f": [LINUX_KEY.LEFTMETA, LINUX_KEY.F],
+  "super+v": [LINUX_KEY.LEFTMETA, LINUX_KEY.V],
+  "super+1": [LINUX_KEY.LEFTMETA, LINUX_KEY.DIGIT_1],
+  "super+2": [LINUX_KEY.LEFTMETA, LINUX_KEY.DIGIT_2],
+  "super+3": [LINUX_KEY.LEFTMETA, LINUX_KEY.DIGIT_3],
+  "super+4": [LINUX_KEY.LEFTMETA, LINUX_KEY.DIGIT_4],
+};
+
+async function triggerDesktopChord(chordName: string) {
+  const codes = SHORTCUT_CHORDS[chordName];
+  if (!codes) return;
+  canvas.focus();
+  if (hostedHandle) {
+    await hostedHandle.sendChord(codes);
+  } else if (vm?.evdev) {
+    await sendKeyChord(vm.evdev, codes);
+  }
+}
+
+async function syncOverlayNow(notify: boolean) {
+  const conn = activeCloudConnection;
+  const storeName = activeCloudOverlayStore;
+  const current = vm;
+  if (!conn || !storeName || !current || syncingOverlay) return;
+  syncingOverlay = true;
+  syncBtn.disabled = true;
+  try {
+    await current.sync();
+    const { blocksSynced, bytesSynced } = await syncCloudOverlay(storeName, conn, { clearAfterSync: false });
+    if (notify) {
+      if (blocksSynced > 0) {
+        const kb = Math.max(4, Math.round(bytesSynced / 1024));
+        toast(`Synced ${kb >= 1024 ? `${(kb / 1024).toFixed(1)} MiB` : `${kb} KiB`} to Cloudron`, "success");
+      } else {
+        toast("Cloudron disk is already up to date", "info");
+      }
+    }
+  } catch (error) {
+    if (notify) toast(`Sync failed: ${error instanceof Error ? error.message : String(error)}`, "error");
+  } finally {
+    syncingOverlay = false;
+    syncBtn.disabled = false;
+  }
 }
 
 function report(error: unknown) {
@@ -384,12 +505,18 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
   const current = guest.vm;
   vm = current;
   audioOut = guest.audio;
+  activeCloudConnection = connection;
+  activeCloudOverlayStore = guest.cloudOverlayStore;
+  fxFull = false;
+  fxBtn.textContent = "FX: Fast";
   const heartbeat = connection?.heartbeat(error => {
     diskError = String(error);
     void current.stop({ code: 1, reason: diskError });
   });
   let detachDisplay: (() => void) | undefined;
   let readinessTimeout: number | undefined;
+  let periodicSyncTimer: number | undefined;
+  let exitResult: { code: number; reason?: string } | undefined;
   try {
     const disk = guest.localDisk;
     if (!connection && !disk?.persistent) throw new Error(disk?.notice ?? "The browser could not open a persistent desktop disk.");
@@ -412,11 +539,21 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
       statusEl.textContent =
         diskError ||
         `Desktop running locally · ${guest.backend === "server" ? "Cloudron" : guest.backend === "opfs" ? "OPFS" : "IndexedDB"} storage`;
-      hudTransport.textContent = `WebGL2 · ${elapsed}s`;
+      const gpuLabel = guest.isSoftwareGpu ? "Software GPU" : "WebGL2";
+      hudTransport.textContent = `${guest.cpus}c SMP · ${gpuLabel} · ${elapsed}s`;
       probeBtn.disabled = false;
       setRunningControls(true, isOmarchy, true);
       void applyLocalKeyboardLayout(current, profile, currentLayout, false);
       if (isOmarchy) void populateLocalThemes(current);
+      if (guest.isSoftwareGpu) {
+        toast("Software GPU detected — enable hardware acceleration in browser settings for higher FPS", "info");
+      }
+      if (connection && guest.cloudOverlayStore) {
+        periodicSyncTimer = window.setInterval(() => {
+          if (!shuttingDown) void syncOverlayNow(false);
+        }, 90_000);
+      }
+      canvas.focus();
     };
 
     detachDisplay = attachDisplay(current, canvas, {
@@ -434,6 +571,9 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
       onCopyShortcut: () => {
         void copyDesktopClipboard();
       },
+      getSuperAlias: () => superAlias,
+      getStickySuper: () => stickySuper,
+      onStickySuperConsumed: () => setStickySuper(false),
     });
 
     stopBtn.disabled = false;
@@ -491,19 +631,33 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
       if (!shuttingDown) throw error;
     }
     if (shuttingDown) {
-      const exit = await current.exited;
-      statusEl.textContent = diskError || (exit.code === 0 ? "Desktop shut down." : `Desktop stopped: ${exit.reason}`);
-      setState("idle");
+      exitResult = await current.exited;
     } else {
       throw new Error(diskError || "The Linux desktop exited. See the terminal for details.");
     }
   } finally {
     stopBootTimer();
     clearTimeout(readinessTimeout);
+    clearInterval(periodicSyncTimer);
     detachDisplay?.();
     if (!shuttingDown) await current.stop();
     else await current.exited;
+    if (connection && guest.cloudOverlayStore) {
+      try {
+        if (shuttingDown) statusEl.textContent = "Syncing modified disk blocks to Cloudron…";
+        await syncCloudOverlay(guest.cloudOverlayStore, connection, { clearAfterSync: shuttingDown });
+      } catch (error) {
+        diskError = `Cloudron disk sync failed: ${error instanceof Error ? error.message : String(error)}`;
+        report(diskError);
+      }
+    }
+    if (shuttingDown && exitResult) {
+      statusEl.textContent = diskError || (exitResult.code === 0 ? "Desktop shut down." : `Desktop stopped: ${exitResult.reason}`);
+      if (!diskError) setState("idle");
+    }
     heartbeat?.();
+    activeCloudConnection = undefined;
+    activeCloudOverlayStore = undefined;
     audioOut = undefined;
   }
 }
@@ -540,6 +694,7 @@ async function runHostedDesktop(connection: DesktopConnection) {
           setRunningControls(true, true, false);
           if (currentLayout !== "us") handle?.setLayout(currentLayout);
           handle?.listThemes();
+          canvas.focus();
         },
         onMetrics: ({ fps, width, height, transport }) => {
           hudRes.textContent = `${width}×${height}`;
@@ -556,6 +711,9 @@ async function runHostedDesktop(connection: DesktopConnection) {
         onError: error => {
           if (!shuttingDown) reject(error);
         },
+        getSuperAlias: () => superAlias,
+        getStickySuper: () => stickySuper,
+        onStickySuperConsumed: () => setStickySuper(false),
       });
       hostedHandle = handle;
 
@@ -714,6 +872,93 @@ omarchyDock.querySelectorAll<HTMLButtonElement>(".dock-btn").forEach(btn => {
   };
 });
 
+floatingDock.querySelectorAll<HTMLButtonElement>(".fdock-btn[data-app]").forEach(btn => {
+  btn.onclick = () => {
+    const app = btn.dataset.app as OmarchyAppAction | undefined;
+    if (app) void launchOmarchyApp(app);
+  };
+});
+
+floatingDock.querySelectorAll<HTMLButtonElement>(".fdock-ws[data-ws]").forEach(btn => {
+  btn.onclick = () => {
+    const ws = btn.dataset.ws;
+    if (ws) void triggerDesktopChord(`super+${ws}`);
+  };
+});
+
+dockSuperBtn.onclick = () => {
+  const next = !stickySuper;
+  setStickySuper(next);
+  if (next) toast("Super armed — press next key (Space, Enter, W, 1–4…)", "info");
+  canvas.focus();
+};
+
+const toggleShortcutsPopover = () => {
+  shortcutsPopover.hidden = !shortcutsPopover.hidden;
+  if (shortcutsPopover.hidden) canvas.focus();
+};
+shortcutsBtn.onclick = toggleShortcutsPopover;
+dockShortcutsBtn.onclick = toggleShortcutsPopover;
+spCloseBtn.onclick = () => {
+  shortcutsPopover.hidden = true;
+  canvas.focus();
+};
+
+superAliasSelect.onchange = () => {
+  const val = superAliasSelect.value;
+  if (val !== "ctrl-alt" && val !== "alt-left" && val !== "native") return;
+  superAlias = val;
+  try {
+    localStorage.setItem("kerndesk:superAlias", val);
+  } catch {
+    // ignore
+  }
+  toast(`Super alias → ${superAliasSelect.selectedOptions[0]?.textContent ?? val}`, "info");
+  canvas.focus();
+};
+
+shortcutsPopover.querySelectorAll<HTMLButtonElement>(".sp-item").forEach(btn => {
+  btn.onclick = () => {
+    shortcutsPopover.hidden = true;
+    const chord = btn.dataset.chord;
+    const app = btn.dataset.app as OmarchyAppAction | undefined;
+    if (chord) void triggerDesktopChord(chord);
+    else if (app) void launchOmarchyApp(app);
+  };
+});
+
+dockAutohideBtn.onclick = () => {
+  const next = floatingDockZone.dataset.autohide !== "true";
+  floatingDockZone.dataset.autohide = next ? "true" : "false";
+  dockAutohideBtn.setAttribute("aria-pressed", String(next));
+  try {
+    localStorage.setItem("kerndesk:dockAutohide", next ? "1" : "0");
+  } catch {
+    // ignore
+  }
+  toast(next ? "Dock auto-hide enabled (hover bottom edge)" : "Dock pinned", "info");
+  canvas.focus();
+};
+
+syncBtn.onclick = () => {
+  void syncOverlayNow(true);
+  canvas.focus();
+};
+
+fxBtn.onclick = () => {
+  const current = vm;
+  if (!current) return;
+  fxFull = !fxFull;
+  fxBtn.textContent = fxFull ? "FX: Full" : "FX: Fast";
+  const lua = fxFull
+    ? "hl.config({ animations = { enabled = true }, decoration = { blur = { enabled = true }, shadow = { enabled = true } } })"
+    : "hl.config({ animations = { enabled = false }, decoration = { blur = { enabled = false }, shadow = { enabled = false } } })";
+  void waylandExecLocal(current, `hyprctl -i 0 eval '${lua}' >/dev/null 2>&1`)
+    .then(() => toast(fxFull ? "Hyprland animations & blur enabled" : "Hyprland fast VirtIO-GPU mode enabled", "info"))
+    .catch(() => {});
+  canvas.focus();
+};
+
 kbdSelect.onchange = () => {
   const val = kbdSelect.value;
   if (!isValidKeyboardLayout(val)) return;
@@ -766,6 +1011,7 @@ pasteBtn.onclick = async () => {
 copyBtn.onclick = () => void copyDesktopClipboard();
 
 releaseBtn.onclick = () => {
+  setStickySuper(false);
   hostedHandle?.releaseAll();
   vm?.evdev?.releaseAll();
   toast("Released modifier keys", "info");
@@ -781,7 +1027,8 @@ audioBtn.onclick = () => {
   canvas.focus();
 };
 
-fullscreenBtn.onclick = () => {
+const toggleFullscreen = () => {
+  shortcutsPopover.hidden = true;
   if (document.fullscreenElement) {
     void document.exitFullscreen().catch(() => {});
   } else {
@@ -789,6 +1036,9 @@ fullscreenBtn.onclick = () => {
   }
   canvas.focus();
 };
+fullscreenBtn.onclick = toggleFullscreen;
+dockFullscreenBtn.onclick = toggleFullscreen;
+spFullscreenBtn.onclick = toggleFullscreen;
 
 let fitResizeTimer = 0;
 const scheduleFitResize = () => {
@@ -797,7 +1047,19 @@ const scheduleFitResize = () => {
   fitResizeTimer = window.setTimeout(() => applyResolution(), 280);
 };
 new ResizeObserver(scheduleFitResize).observe(stage);
-document.addEventListener("fullscreenchange", scheduleFitResize);
+document.addEventListener("fullscreenchange", () => {
+  scheduleFitResize();
+  if (document.fullscreenElement === stage) {
+    void lockFullscreenKeys().then(locked => {
+      setKeysLocked(locked);
+      if (locked) toast("Keyboard locked — Super, Alt+Tab & Ctrl+W go to Omarchy (hold Esc to exit)", "success");
+    });
+    canvas.focus();
+  } else {
+    unlockFullscreenKeys();
+    setKeysLocked(false);
+  }
+});
 
 // Auto-detect keyboard layout once at startup
 void detectKeyboardLayout().then(detected => {
@@ -831,7 +1093,12 @@ void fetchSession()
       statusEl.textContent = "Shut down the desktop before signing out.";
     };
     updateProfileLabel();
-    statusEl.textContent = "Ready to start.";
+    if (runtime.mode === "browser" && !browserHasJspi()) {
+      statusEl.textContent = jspiHelpMessage();
+      setState("error");
+    } else {
+      statusEl.textContent = "Ready to start.";
+    }
     profileSelect.disabled = runtime.storage === "server";
     startBtn.disabled = false;
     splashStartBtn.disabled = false;

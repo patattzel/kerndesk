@@ -32,6 +32,7 @@ export type Lease = {
   expires: number;
   size: number;
   path: string;
+  etag?: string;
   handle?: FileHandle;
   hosted?: HostedDesktop;
 };
@@ -150,7 +151,9 @@ export class ManagedDisks {
             await rm(pending, { force: true });
           }
         }
-        lease.size = (await stat(path)).size;
+        const info = await stat(path);
+        lease.size = info.size;
+        lease.etag = `"kd-${info.size}-${Math.floor(info.mtimeMs)}"`;
         lease.expires = Date.now() + this.leaseTtl();
         if (this.options.mode === "cloudron") {
           lease.hosted = new HostedDesktop({
@@ -167,7 +170,7 @@ export class ManagedDisks {
           lease.handle = await open(path, "r+");
         }
         this.reaper ??= setInterval(() => void this.reap(), 20_000).unref();
-        return { token: lease.token, size: lease.size, reconnected: false, ready: false };
+        return { token: lease.token, size: lease.size, etag: lease.etag, reconnected: false, ready: false };
       } catch (error) {
         await lease.handle?.close().catch(() => {});
         this.leases.delete(owner);
@@ -193,6 +196,17 @@ export class ManagedDisks {
     return this.lock(owner, async () => {
       const lease = this.leases.get(owner);
       if (!lease || lease.token !== token || lease.expires <= Date.now()) {
+        throw new DesktopError(409, "The desktop session expired or belongs to another device.");
+      }
+      lease.expires = Date.now() + this.leaseTtl();
+      return action(lease);
+    });
+  }
+
+  async withActiveBrowserLease<T>(owner: string, token: string | undefined, action: (lease: Lease) => Promise<T>): Promise<T> {
+    return this.lock(owner, async () => {
+      const lease = this.leases.get(owner);
+      if (!lease || lease.hosted || lease.expires <= Date.now() || (token && lease.token !== token)) {
         throw new DesktopError(409, "The desktop session expired or belongs to another device.");
       }
       lease.expires = Date.now() + this.leaseTtl();

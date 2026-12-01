@@ -94,17 +94,26 @@ if [ ! -e "$theme_state/theme.name" ]; then
     OMARCHY_THEME_HEADLESS=1 omarchy-theme-set tokyo-night >/dev/null 2>&1 || true
 fi
 
-config=/usr/local/share/kerndesk/omarchy.lua
+config="$XDG_RUNTIME_DIR/kerndesk-session.lua"
 if [ "${KERNDESK_HOSTED:-}" = 1 ]; then
     # Software compositing can delay a key release long enough to trigger
     # unwanted repeat in Wayland clients.
-    config="$XDG_RUNTIME_DIR/kerndesk-hosted.lua"
     cat > "$config" <<'LUA'
 dofile("/usr/local/share/kerndesk/omarchy.lua")
 hl.config({
   input = { repeat_rate = 0 },
   animations = { enabled = false },
   decoration = { blur = { enabled = false }, shadow = { enabled = false } },
+  misc = { vfr = true },
+})
+LUA
+else
+    cat > "$config" <<'LUA'
+dofile("/usr/local/share/kerndesk/omarchy.lua")
+hl.config({
+  animations = { enabled = false },
+  decoration = { blur = { enabled = false }, shadow = { enabled = false } },
+  misc = { vfr = true },
 })
 LUA
 fi
@@ -204,7 +213,7 @@ else
     printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
     OMARCHY_STARTUP_BACKGROUND="${render_bg:-/usr/local/share/kerndesk/wallpaper.png}" \
         QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-        nice -n 10 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
+        nice -n 2 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
     shell=$!
 fi
 echo "KernDesk Omarchy display is ready"

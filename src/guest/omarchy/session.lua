@@ -17,7 +17,9 @@ hl.env("GTK_USE_PORTAL", "0")
 
 hl.config({
   cursor = { no_hardware_cursors = true },
-  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
+  animations = { enabled = false },
+  decoration = { blur = { enabled = false }, shadow = { enabled = false } },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, vfr = true },
 })
 
 o.window("^kerndesk-terminal$", { float = true, center = true, size = { 720, 390 } })
