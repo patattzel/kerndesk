@@ -50,10 +50,11 @@ On Debian 13 or compatible Linux, install `curl`, `desktop-file-utils`,
 `zstd`, then run `npm run build:omarchy`.
 
 The expanded image includes the official Omarchy packages, Tokyo Night,
-File Manager (Nautilus), Omarchy Chromium, LibreOffice, Neovim and its Omarchy
-configuration, Foot and other desktop utilities. The installed app launcher
-opens with **Super+Space**, Files with **Super+Shift+F**, Chromium with
-**Super+Shift+B** and Neovim with **Super+Shift+N**.
+Nautilus, Omarchy Chromium, LibreOffice, Neovim and its Omarchy configuration,
+Foot and other desktop utilities. **Super+Space** opens the Fuzzel app menu.
+The image also defines launch shortcuts for Files (**Super+Shift+F**),
+Chromium (**Super+Shift+B**) and Neovim (**Super+Shift+N**). Nautilus starts
+but its window is still unavailable in the tested browser session.
 Quickshell's menu and widgets, web access from guest applications, hardware
 provisioning and online package updates remain work in progress.
 [Compatibility](docs/compatibility.md#arch-linux-arm-and-omarchy)

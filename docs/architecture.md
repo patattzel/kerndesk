@@ -33,8 +33,9 @@ API nor a general guest network relay.
 The read-only EROFS image combines pinned Arch Linux ARM and Omarchy packages.
 The builder verifies archive hashes and Pacman signatures. A browser-oriented
 init starts udev, seatd and D-Bus without physical hardware provisioning.
-Hyprland loads Omarchy's configuration. Swaybg presents the selected wallpaper,
-Fuzzel opens installed desktop apps, and Foot provides the terminal.
+Hyprland loads Omarchy's configuration. Swaybg presents the default Tokyo
+Night wallpaper or a selected PNG or JPEG, Fuzzel lists installed desktop
+apps, and Foot provides the terminal.
 Quickshell starts separately as an experimental client.
 
 ## Kernbox reuse

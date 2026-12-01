@@ -105,10 +105,11 @@ byte-range requests with a read-only container filesystem.
 
 ## Arch Linux ARM and Omarchy
 
-The experimental profile builds an approximately 878 MiB EROFS image from
-363 signature-verified packages. The lock combines Omarchy's stable ARM64
-channel and its Arch Linux ARM mirror, with Omarchy's Hyprland stack taking
-precedence. The guest uses glibc 2.43, Pacman 7.1, systemd-udevd 262,
+The expanded profile builds an approximately 1.7 GiB EROFS image from 584
+signature-verified packages, up from 363 in the first prototype. The lock
+combines Omarchy's stable ARM64 channel and its Arch Linux ARM mirror, with
+Omarchy's Hyprland stack taking precedence. The guest uses glibc 2.43,
+Pacman 7.1, systemd-udevd 262,
 libdrm 2.4.134, Mesa 26.2.5, Hyprland 0.56.2-7, Quickshell 0.3.2.r7.g2b4501a-1
 and the Omarchy 4.5.0-3 packages.
 
@@ -117,13 +118,13 @@ Unkernel 0.3.0-261130-3ef745b. Mesa reported a GBM/EGL context and the
 `virgl` OpenGL ES renderer. Hyprland presented the `Virtual-1` output at
 1024×640, registered `kwinput` devices and served the Wayland compositor,
 seat, output and `xdg_wm_base` interfaces. Foot opened using Omarchy's
-generated Tokyo Night configuration. Hyprland registered the Omarchy bar
-and background layers from its Quickshell process. In the SwiftShader run,
-its bar widgets and wallpaper remained incomplete. The shell's IPC query
-timed out, and the menu helper reported that the shell was unresponsive.
-KernDesk starts Foot before Quickshell and allows the compositor and terminal
-to remain interactive during shell startup. The detailed shell and D-Bus
-logs are available under `/run/user/1000/` inside the guest.
+generated Tokyo Night configuration. In the first SwiftShader run, Hyprland
+registered Quickshell's bar and background layers, but its widgets and menu
+remained unresponsive. The expanded image verifies the Tokyo Night wallpaper
+layer from Swaybg and provides Fuzzel as the app launcher. KernDesk starts
+Foot before Quickshell so the compositor and terminal remain interactive
+during shell startup. The shell and D-Bus logs are available under
+`/run/user/1000/` inside the guest.
 
 Two boot issues shaped the browser session. Omarchy's native startup cover
 can obscure the canvas, so KernDesk starts the shell after the Wayland and
@@ -132,15 +133,27 @@ handoff. Unkernel's overlay name must contain only lowercase ASCII letters
 and digits. The image uses `archomarchy`, and startup checks that Unkernel
 mounted the writable overlay on the data disk.
 
-The end-to-end test checks visible scanout pixels, the graphics and Wayland
-probe, mouse position, a file written with browser keyboard input, and that
-the file survives a clean shutdown and page reload. Profile-specific Vulkan,
-PipeWire media, full portal behavior and online upgrades remain to be tested.
+The browser end-to-end test checks scanout pixels, Wayland, the app launcher,
+mouse position and persistence of files created through the virtual keyboard. A second test
+opens the expanded image in Chromium with a server-managed disk, writes a
+file, shuts down and reads the same file from a hosted Node Unkernel session.
+It also types into hosted Foot, takes a live backup of the frozen ext4 disk
+and shuts the guest down. Node integration tests verify disk isolation for
+two mocked OIDC identities and restore checkpointed disk bytes. The tests
+ran on the local runner. Deployment and backup transport on an installed
+Cloudron instance remain unverified.
+
+The expanded image includes Nautilus 51.1, Omarchy Chromium 148.0.7778.96,
+LibreOffice 26.8.1, Neovim 0.12.6 and Fuzzel 1.15.0. Nautilus started as a
+guest process but did not map a Wayland window during browser probes with
+either GTK's Cairo or GL renderer. Its logs report a missing Mutter service
+channel. General guest internet access, profile-specific Vulkan, PipeWire
+media, full portal behavior and online upgrades remain open.
 
 ```sh
 docker build --target omarchy-image --output type=local,dest=public/distros .
 npm run build
-KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts
+KERNDESK_TEST_OMARCHY=1 npm run test:browser -- '/omarchy\.spec\.ts$' '/managed-omarchy\.spec\.ts$'
 ```
 
 [Arch Linux ARM Hyprland package](https://archlinuxarm.org/packages/aarch64/hyprland),

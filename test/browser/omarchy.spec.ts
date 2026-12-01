@@ -58,11 +58,19 @@ test("boots the official Omarchy packages into a persistent Wayland desktop", as
     await run("XDG_RUNTIME_DIR=/run/user/1000 hyprctl -i 0 layers | grep 'namespace: wallpaper'");
     await expect(terminal).toContainText(/Layer .*namespace: wallpaper/);
     await canvas.focus();
-    await page.keyboard.press("Meta+Shift+F");
+    await page.keyboard.down("Meta");
+    await page.waitForTimeout(150);
+    await page.keyboard.press("Space");
+    await page.keyboard.up("Meta");
     await page.keyboard.press("Control+Escape");
-    await run(`for attempt in $(seq 1 30); do XDG_RUNTIME_DIR=/run/user/$(id -u) hyprctl -i 0 clients | grep -qi org.gnome.nautilus && { printf 'APP_%s\\n' FILES_READY; break; }; sleep .5; done`);
-    await expect(terminal).toContainText("APP_FILES_READY");
-    await run("pkill -x nautilus");
+    await run(`for attempt in $(seq 1 30); do XDG_RUNTIME_DIR=/run/user/$(id -u) hyprctl -i 0 layers | grep -E 'namespace: (launcher|fuzzel)(,|$)' && break; sleep .5; done`);
+    await expect(terminal).toContainText(/Layer .*namespace: (launcher|fuzzel),/);
+    const toggle = page.getByRole("button", { name: "Terminal", exact: true });
+    await toggle.click();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.screenshot({ path: info.outputPath("omarchy-apps.png") });
+    await toggle.click();
+    await run("pkill -x fuzzel");
   }
 
   const bounds = await canvas.boundingBox();
