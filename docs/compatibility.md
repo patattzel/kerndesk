@@ -118,7 +118,9 @@ Unkernel 0.3.0-261130-3ef745b. Mesa reported a GBM/EGL context and the
 1024×640, registered `kwinput` devices and served the Wayland compositor,
 seat, output and `xdg_wm_base` interfaces. Foot opened using Omarchy's
 generated Tokyo Night configuration. Hyprland registered the Omarchy bar
-and background layers from its Quickshell process.
+and background layers from its Quickshell process. In the SwiftShader run,
+its bar widgets and wallpaper remained incomplete. The shell's IPC query
+timed out, and the menu helper reported that the shell was unresponsive.
 
 Two boot issues shaped the browser session. Omarchy's native startup cover
 can obscure the canvas, so KernDesk starts the shell after the Wayland and

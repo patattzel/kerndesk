@@ -48,12 +48,13 @@ KERNDESK_LOCAL=1 npm start
 ```
 
 On Debian 13 or compatible Linux, install `curl`, `erofs-utils` (1.8.6+),
-`fakeroot`, `gnupg`, `libglib2.0-bin`, `pacman-package-manager`, `systemd`
-and `zstd`, then run `npm run build:omarchy` to build without Docker.
+`fakeroot`, `gnupg`, `libglib2.0-bin`, `pacman-package-manager`, `systemd`,
+`xz-utils` and `zstd`, then run `npm run build:omarchy` to build without Docker.
 The profile starts Omarchy's Hyprland configuration, Quickshell and a Foot
 terminal. It includes Tokyo Night and uses a separate browser disk. The guest
 uses a browser-specific init and session startup. Hardware provisioning,
 systemd user services and online package updates are outside this profile.
+[Quickshell compatibility results](docs/compatibility.md#arch-linux-arm-and-omarchy)
 [Architecture](docs/architecture.md)
 
 ## Cloudron

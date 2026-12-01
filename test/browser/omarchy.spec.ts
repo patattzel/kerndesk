@@ -62,7 +62,11 @@ test("boots the official Omarchy packages into a persistent Wayland desktop", as
   expect(Math.abs(Number(pointer?.[2]) - 243)).toBeLessThan(24);
 
   await canvas.focus();
-  await page.keyboard.type("touch omarchykeyboardproof", { delay: 100 });
+  // Send each down/up pair together, then give the guest time to process it.
+  for (const key of "touch omarchykeyboardproof") {
+    await page.keyboard.press(key === " " ? "Space" : key);
+    await page.waitForTimeout(80);
+  }
   await page.keyboard.press("Enter");
   await page.keyboard.press("Control+Escape");
   const checkFile = async () => {
