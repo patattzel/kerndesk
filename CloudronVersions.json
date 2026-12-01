@@ -1,0 +1,56 @@
+{
+  "stable": true,
+  "versions": {
+    "0.1.0": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "An Omarchy desktop with Cloudron storage and sign-in",
+        "description": "KernDesk runs a complete web-native Omarchy Linux desktop (Arch Linux ARM +\nHyprland Wayland) with Unkernel and WebAssembly. Administrators can run Omarchy\nin the user's browser (WebGL2/WebGPU) or hosted on Cloudron (WebSocket delta\nstreaming with warm session reconnect), with Cloudron OIDC sign-in, SSRF-safe\nguest internet access, per-account persistent disks, and Cloudron backups.",
+        "changelog": "- Complete web-native **Omarchy 4.5** Linux desktop (Arch Linux ARM + Hyprland 0.56 Wayland, 584 pinned signature-verified packages) with Tokyo Night wallpaper, 24 live Omarchy themes, Foot, Fuzzel, Neovim, btop, Nautilus, Omarchy Chromium, LibreOffice, and Quickshell.\n- Dual execution modes sharing one persistent 4 GiB sparse `ext4` disk per Cloudron user:\n  - `KERNDESK_EXECUTION=browser` (client WebAssembly + WebGL2/WebGPU + coherent 32 MiB LRU CloudDisk cache)\n  - `KERNDESK_EXECUTION=cloudron` (isolated SMP Unkernel worker on Cloudron with `deflate-raw` WebSocket frame streaming and warm session instant reconnect)\n- Native **Cloudron OIDC SSO** (PKCE + Nonce + RS256 JWKS), SHA-256 `[iss, sub]` disk isolation, and live `fsfreeze` Cloudron backup/restore hooks (`persistentDirs`, `backupCommand`, `restoreCommand`).\n- In-process SSRF-safe **Wisp v1 TCP/UDP relay** (`/ws/desktop/wisp` and internal loopback) blocking loopback, RFC1918, metadata, NAT64, 6to4, and Cloudron-internal IP ranges.\n- Omarchy Tokyo Night web UI with quick-launch dock, auto-detected keyboard layouts (`US`, `CH`, `CH (FR)`, `DE`, `FR`, `UK`), bidirectional Wayland clipboard, dynamic display resize, WebAudio, and docked guest terminal.\n- Cloudron Community App catalog (`CloudronVersions.json`) and automated GHCR release workflow.",
+        "version": "0.1.0",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 2147483648,
+        "persistentDirs": [
+          "/var/lib/kerndesk"
+        ],
+        "backupCommand": "gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js backup",
+        "restoreCommand": "/usr/bin/install -d -o cloudron -g cloudron -m 700 /var/lib/kerndesk && gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js restore",
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/554a7ebaed6e7d87849e30ccdbb21578dd4d192d/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/554a7ebaed6e7d87849e30ccdbb21578dd4d192d/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "hyprland",
+          "wasm"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/554a7ebaed6e7d87849e30ccdbb21578dd4d192d",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "Sign in with your Cloudron account and select **Start desktop** to launch your\npersonal Omarchy desktop. Your persistent 4 GiB disk is stored and backed up on\nCloudron, with SSRF-safe internet access enabled automatically.\n\n- Use **Super+Space** (or the **Apps** button in the top bar) to launch apps,\n  switch among 24 Omarchy themes, change keyboard layout (CH/DE/US/FR/UK), or\n  resize the display dynamically.\n- Select **Shut down** to flush your disk cleanly, or reconnect instantly to a\n  warm hosted session in Cloudron mode.\n- Switch execution mode with `KERNDESK_EXECUTION=browser` or\n  `KERNDESK_EXECUTION=cloudron`.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:4980d5ff743304445432b6ad3a1c59c23ae3dbe6f81e0870ec8f989802743351"
+      },
+      "creationDate": "Tue, 01 Dec 2026 14:23:22 GMT",
+      "ts": "Tue, 01 Dec 2026 14:23:22 GMT",
+      "publishState": "published"
+    }
+  }
+}
