@@ -15,11 +15,13 @@ install_packages() {
             'deb http://packages.kerndesk.test trixie-backports main' |
             sudo tee /etc/apt/kerndesk-hyprland.list >/dev/null
     fi
-    apt_flags='-o Dir::Etc::sourcelist=/etc/apt/kerndesk-hyprland.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=1'
+    # Disable HTTP pipelining for index downloads through the browser Fetch bridge.
+    apt_flags='-o Dir::Etc::sourcelist=/etc/apt/kerndesk-hyprland.list -o Dir::Etc::sourceparts=- -o Acquire::Retries=1 -o Acquire::http::Pipeline-Depth=0 -o Acquire::http::Timeout=30'
     echo "Downloading Debian Hyprland packages…"
     sudo apt-get $apt_flags update
-    sudo env DEBIAN_FRONTEND=noninteractive apt-get $apt_flags install -y --no-install-recommends \
-        hyprland/trixie-backports foot wayland-utils seatd udev mesa-utils fonts-dejavu-core
+    # Hyprland needs the newer libxkbcommon from the same suite.
+    sudo env DEBIAN_FRONTEND=noninteractive apt-get $apt_flags install -t trixie-backports -y --no-install-recommends \
+        hyprland foot wayland-utils seatd udev mesa-utils fonts-dejavu-core
     sync
 }
 
