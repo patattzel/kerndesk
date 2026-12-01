@@ -8,6 +8,7 @@ export type DesktopProfile = {
   desktopScript: string;
   name: string;
   readyMessage: string;
+  shutdownTimeoutMs: number;
   graphicsProbe: string[];
 };
 
@@ -22,6 +23,7 @@ export const openbox: DesktopProfile = {
   name: "Xorg and Openbox",
   desktopScript: openboxScript,
   readyMessage: "KernDesk Xorg display is ready",
+  shutdownTimeoutMs: 20_000,
   graphicsProbe: ["-c", `uname -m
 ls /dev/dri
 eglinfo -B -p gbm 2>&1 | grep -E 'GBM platform|EGL vendor string|OpenGL ES profile renderer|eglinfo:' | head -6
@@ -35,5 +37,7 @@ export const hyprland: DesktopProfile = {
   name: "Hyprland · experimental",
   desktopScript: hyprlandScript,
   readyMessage: "KernDesk Hyprland display is ready",
+  // Debian can wait 30 seconds for seatd's runlevel stop before ext4 is flushed.
+  shutdownTimeoutMs: 60_000,
   graphicsProbe: ["-c", hyprlandScript, "kerndesk", "--probe"],
 };

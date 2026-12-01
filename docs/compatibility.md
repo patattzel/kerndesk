@@ -90,7 +90,9 @@ Xorg and Openbox are the default profile.
 Cold installations use Debian backports priority so APT can resolve
 Hyprland's required libxkbcommon version. HTTP pipelining is disabled after
 an initial cold install stalled while downloading both package indexes
-through the browser Fetch bridge.
+through the browser Fetch bridge. Debian's seatd shutdown took about
+31 seconds before Unkernel reported a clean ext4 disk and halted. The
+Hyprland profile gives the guest 60 seconds to shut down.
 
 ## Automated checks
 

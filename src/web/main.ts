@@ -147,14 +147,14 @@ async function run(user: Session, profile: DesktopProfile) {
   }
 }
 
-async function shutdown() {
+async function shutdown(profile: DesktopProfile) {
   const current = vm;
   if (!current) return;
   shuttingDown = true;
   stop.disabled = true;
   probe.disabled = true;
   status.textContent = "Shutting down and saving the browser disk…";
-  const deadline = AbortSignal.timeout(20_000);
+  const deadline = AbortSignal.timeout(profile.shutdownTimeoutMs);
   // The guest's poweroff script syncs/unmounts the ext4 disk before exiting.
   const poweroff = current.exec("sudo", ["poweroff"], { signal: deadline }).catch(() => {});
   const expired = new Promise<void>(resolve => deadline.addEventListener("abort", () => resolve(), { once: true }));
@@ -185,7 +185,7 @@ profileSelect.onchange = () => {
   status.textContent = "Ready to start.";
 };
 toggle.onclick = () => showTerminal(Boolean(panel.hidden));
-stop.onclick = () => void shutdown().catch(report);
+stop.onclick = () => void shutdown(selectedProfile()).catch(report);
 probe.onclick = () => void checkGraphics(selectedProfile()).catch(error => {
   if (!shuttingDown && vm) {
     report(error);
