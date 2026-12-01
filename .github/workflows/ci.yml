@@ -5,6 +5,11 @@ permissions:
 
 jobs:
   checks:
+    name: Checks (${{ matrix.profile }})
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop, hyprland]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -15,19 +20,22 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - run: npm test
+      - if: matrix.profile == 'desktop'
+        run: npm test
       - run: npm run fetch:distro
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser
+      - run: npm run test:browser -- ${{ matrix.profile }}.spec.ts
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: browser-evidence
+          name: browser-evidence-${{ matrix.profile }}
           path: test-results/
           if-no-files-found: ignore
-      - run: docker build -t kerndesk:ci .
+      - if: matrix.profile == 'desktop'
+        run: docker build -t kerndesk:ci .
       - name: Smoke test the Cloudron container
+        if: matrix.profile == 'desktop'
         run: |
           docker run -d --read-only --name kerndesk-ci -e KERNDESK_LOCAL=1 -e HOST=0.0.0.0 -p 127.0.0.1:4190:3000 kerndesk:ci
           trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci' EXIT

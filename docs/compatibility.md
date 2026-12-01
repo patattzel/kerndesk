@@ -75,9 +75,22 @@ printf '%s\n' 'monitor=,preferred,auto,1' > "$XDG_RUNTIME_DIR/hyprland-probe.con
 timeout 18 Hyprland --config "$XDG_RUNTIME_DIR/hyprland-probe.conf"
 ```
 
-The native smoke test ran until the intentional timeout. Keyboard and mouse
-input, Wayland applications and a full session under Hyprland remain
-separate checks. The default KernDesk desktop is Xorg and Openbox.
+The native smoke test ran until the intentional timeout. KernDesk now
+offers the same direct DRM path through the **Hyprland (experimental)**
+profile.
+
+On 2026-12-01, with the same Unkernel release and Chromium 156 on
+SwiftShader, the profile rendered Foot 1.21.0 under Hyprland 0.55.2. Guest
+udev made the three `kwinput` devices visible to libinput. A browser click
+moved the guest cursor from (512, 320) to (160, 169), and typing into Foot
+created a file in the guest's home directory. The UI waits for Foot's first
+interactive shell prompt and a DRM frame before accepting display input.
+Xorg and Openbox are the default profile.
+
+Cold installations use Debian backports priority so APT can resolve
+Hyprland's required libxkbcommon version. HTTP pipelining is disabled after
+an initial cold install stalled while downloading both package indexes
+through the browser Fetch bridge.
 
 ## Automated checks
 
