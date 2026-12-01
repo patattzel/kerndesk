@@ -6,6 +6,7 @@
     "test": "node --import tsx --test test/*.test.ts",
     "dev": "vite --host 127.0.0.1",
     "fetch:distro": "node scripts/fetch-distro.mjs",
+    "build:omarchy": "bash scripts/build-omarchy.sh",
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json",

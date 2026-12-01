@@ -19,3 +19,13 @@ their corresponding source packages are available from the Debian archive.
 APT validates signed repository metadata and downloads desktop packages in
 the guest at first boot. Review the applicable redistribution obligations and
 make the exact corresponding sources available before publishing an image.
+
+The optional Omarchy image is built from binary packages published by
+Arch Linux ARM and Omarchy. The lock records each package filename and
+SHA-256. Package license files are retained under `/usr/share/licenses`.
+Arch Linux ARM's recipes are maintained in [Arch Linux ARM PKGBUILDs](https://github.com/archlinuxarm/PKGBUILDs).
+Omarchy's application and default configuration come from its signed
+4.5.0-3 packages under the MIT license. Review the artwork and any other
+third-party package terms and provide exact corresponding sources before
+redistributing the combined guest image.
+[Omarchy source and license](https://github.com/omacom/omarchy)
