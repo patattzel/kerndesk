@@ -3,40 +3,184 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#121b20">
-  <title>KernDesk</title>
+  <meta name="theme-color" content="#0f1017">
+  <meta name="description" content="KernDesk — Web-native Omarchy Linux desktop powered by Unkernel, Hyprland, and Cloudron OIDC.">
+  <title>KernDesk · Omarchy Web Desktop</title>
 </head>
-<body>
-  <header>
-    <div class="brand"><span class="mark" aria-hidden="true">K</span><h1>KernDesk</h1></div>
-    <p id="profile"></p>
-    <a id="sign-in" href="/auth/login" hidden>Sign in</a>
-    <form id="sign-out" action="/auth/logout" method="post" hidden><button>Sign out</button></form>
-  </header>
-  <main>
-    <div class="toolbar">
-      <div class="desktop-profile">
-        <label for="desktop-profile">Desktop</label>
-        <select id="desktop-profile" disabled>
+<body data-state="idle">
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
+            <path d="M5 4v16M5 12l8-8M9.5 10.5L19 20"/>
+          </svg>
+        </span>
+        <h1>KernDesk</h1>
+        <span class="brand-tag" id="mode-pill">Omarchy</span>
+      </div>
+
+      <div class="status-pill">
+        <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+        <p id="status" role="status">Checking session…</p>
+      </div>
+
+      <div class="account-box">
+        <span id="profile" class="account-name"></span>
+        <a id="sign-in" class="bar-btn bar-btn-primary" href="/auth/login" hidden>Sign in</a>
+        <form id="sign-out" action="/auth/logout" method="post" hidden>
+          <button type="submit" class="bar-btn">Sign out</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="topbar-dock" id="omarchy-dock" aria-label="Omarchy quick launch" hidden>
+      <button type="button" class="dock-btn" data-app="launcher" title="Application Launcher (Super+Space)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+        <span>Apps</span>
+      </button>
+      <button type="button" class="dock-btn" data-app="terminal" title="Foot Terminal (Super+Return)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+        <span>Foot</span>
+      </button>
+      <button type="button" class="dock-btn" data-app="files" title="Files (Super+Shift+F)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span>Files</span>
+      </button>
+      <button type="button" class="dock-btn" data-app="browser" title="Omarchy Chromium (Super+Shift+B)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="21.17" y1="8" x2="12" y2="8"/><line x1="3.95" y1="6.06" x2="8.54" y2="14"/><line x1="10.88" y1="21.94" x2="15.46" y2="14"/></svg>
+        <span>Web</span>
+      </button>
+      <button type="button" class="dock-btn" data-app="editor" title="Neovim (Super+Shift+N)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        <span>Nvim</span>
+      </button>
+      <button type="button" class="dock-btn" data-app="monitor" title="System Monitor (btop)">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+        <span>btop</span>
+      </button>
+    </div>
+
+    <div class="topbar-right">
+      <div class="control-group" id="profile-group">
+        <label class="sr-only" for="desktop-profile">Desktop</label>
+        <select id="desktop-profile" class="bar-select" disabled>
           <option value="openbox">Openbox (Xorg)</option>
-          <option value="hyprland">Hyprland (experimental)</option>
-          <option value="omarchy">Omarchy (experimental)</option>
+          <option value="hyprland">Hyprland (Debian)</option>
+          <option value="omarchy">Omarchy 4.5 (Arch)</option>
         </select>
       </div>
-      <button id="start" disabled>Start desktop</button>
-      <button id="stop" disabled>Shut down</button>
-      <button id="probe" disabled>Check graphics</button>
-      <button id="terminal-toggle" aria-expanded="false" aria-controls="terminal-panel">Terminal</button>
+
+      <button type="button" id="reconnect" class="bar-btn bar-btn-accent" hidden>Reconnect</button>
+      <button type="button" id="start" class="bar-btn bar-btn-primary" disabled>Start desktop</button>
+      <button type="button" id="stop" class="bar-btn bar-btn-danger" disabled>Shut down</button>
+
+      <div class="bar-divider" aria-hidden="true"></div>
+
+      <select id="theme-select" class="bar-select bar-select-compact" aria-label="Omarchy theme" title="Switch Omarchy theme" hidden>
+        <option value="tokyo-night">Tokyo Night</option>
+      </select>
+      <button type="button" id="btn-wallpaper" class="bar-btn bar-btn-icon" title="Cycle theme wallpaper (Super+Ctrl+Space)" hidden>Wall</button>
+
+      <select id="resolution-select" class="bar-select bar-select-compact" aria-label="Display resolution" title="Display resolution" hidden>
+        <option value="1024x640">1024×640</option>
+        <option value="1280x720">1280×720</option>
+        <option value="1440x900">1440×900</option>
+        <option value="1600x900">1600×900</option>
+        <option value="1920x1080">1920×1080</option>
+        <option value="fit">Fit Window</option>
+      </select>
+
+      <select id="kbd-select" class="bar-select bar-select-compact" aria-label="Keyboard layout" title="Keyboard layout (auto-detected)" hidden></select>
+
+      <button type="button" id="btn-paste" class="bar-btn bar-btn-icon" title="Paste clipboard into desktop" hidden>Paste</button>
+      <button type="button" id="btn-copy" class="bar-btn bar-btn-icon" title="Copy desktop clipboard to browser" hidden>Copy</button>
+      <button type="button" id="btn-audio" class="bar-btn bar-btn-icon" title="Toggle desktop audio" hidden>Audio</button>
+      <button type="button" id="btn-release" class="bar-btn bar-btn-icon" title="Release stuck modifier keys" hidden>Keys</button>
+
+      <button type="button" id="probe" class="bar-btn" disabled>Check graphics</button>
+      <button type="button" id="terminal-toggle" class="bar-btn" aria-expanded="false" aria-controls="terminal-panel">Terminal</button>
+      <button type="button" id="btn-fullscreen" class="bar-btn bar-btn-icon" title="Toggle fullscreen (Ctrl+Esc to release focus)" aria-label="Fullscreen">⛶</button>
     </div>
-    <p id="status" role="status">Checking session…</p>
-    <section id="display" aria-label="Linux display">
-      <p id="display-message">Debian ARM64 · Xorg and Openbox</p>
+  </header>
+
+  <main class="workspace">
+    <section id="display" class="stage" aria-label="Linux display">
+      <div class="stage-idle" id="stage-idle">
+        <div class="splash-card">
+          <div class="splash-emblem" aria-hidden="true">
+            <svg width="42" height="42" viewBox="0 0 48 48" fill="none">
+              <rect x="2" y="2" width="44" height="44" rx="10" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.35"/>
+              <path d="M15 12v24M15 24l12-12M21 21l13 15" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"/>
+              <circle cx="35" cy="14" r="2.5" fill="var(--cyan)"/>
+            </svg>
+          </div>
+          <div class="splash-heading">
+            <p class="splash-kicker" id="splash-kicker">OMARCHY · WAYLAND · CLOUDRON OIDC</p>
+            <p id="display-message" class="splash-title">Arch Linux ARM · Omarchy 4.5</p>
+            <p class="splash-sub" id="splash-sub">Hyprland Wayland · 24 Omarchy Themes · VirtIO-GPU · SSRF-Safe Internet</p>
+          </div>
+
+          <div class="splash-actions" id="splash-actions">
+            <button type="button" id="splash-start" class="splash-cta" disabled>Launch Desktop</button>
+          </div>
+
+          <div class="warm-banner" id="warm-banner" hidden>
+            <div class="warm-banner-text">
+              <strong>Warm Omarchy session running</strong>
+              <span id="warm-banner-meta">Your desktop is already live on Cloudron — reconnect instantly.</span>
+            </div>
+            <button type="button" id="warm-reconnect-btn" class="bar-btn bar-btn-accent">Reconnect instantly</button>
+          </div>
+
+          <div class="boot-progress" id="boot-progress" hidden>
+            <div class="boot-steps" id="boot-steps">
+              <span class="boot-step" data-step="kernel">1. Kernel</span>
+              <span class="boot-step" data-step="storage">2. Storage &amp; Net</span>
+              <span class="boot-step" data-step="wayland">3. Hyprland</span>
+              <span class="boot-step" data-step="desktop">4. Omarchy</span>
+            </div>
+            <div class="boot-bar"><div class="boot-bar-fill" id="boot-bar-fill"></div></div>
+            <div class="boot-meta">
+              <span id="boot-step-label">Initializing…</span>
+              <span id="boot-timer" class="mono">0.0s</span>
+            </div>
+          </div>
+
+          <div class="shortcut-strip" id="shortcut-strip">
+            <span><kbd>Super</kbd>+<kbd>Space</kbd> Apps</span>
+            <span><kbd>Super</kbd>+<kbd>↵</kbd> Terminal</span>
+            <span><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> Files</span>
+            <span><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> Browser</span>
+            <span><kbd>Super</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> Neovim</span>
+            <span><kbd>Ctrl</kbd>+<kbd>Esc</kbd> Leave canvas</span>
+          </div>
+        </div>
+      </div>
+
       <canvas id="canvas" width="1024" height="640" tabindex="0" aria-label="Linux desktop. Press Control and Escape to leave the display." hidden></canvas>
+
+      <div class="hud-telemetry" id="hud-telemetry" hidden>
+        <span id="hud-res">1024×640</span>
+        <span class="hud-sep">·</span>
+        <span id="hud-fps">-- fps</span>
+        <span class="hud-sep">·</span>
+        <span id="hud-transport">WebGL2</span>
+        <span class="hud-sep" id="hud-net-sep" hidden>·</span>
+        <span id="hud-net" hidden>Wisp Net</span>
+      </div>
     </section>
-    <section id="terminal-panel" aria-label="Guest terminal and startup log" hidden>
-      <div id="terminal"></div>
+
+    <section id="terminal-panel" class="drawer" aria-label="Guest terminal and startup log" hidden>
+      <div class="drawer-header">
+        <span class="drawer-title">Guest Console &amp; Logs</span>
+        <span class="drawer-hint">Interactive shell &amp; startup output · Press <kbd>Ctrl</kbd>+<kbd>Esc</kbd> to return focus from desktop</span>
+      </div>
+      <div id="terminal" class="drawer-terminal"></div>
     </section>
   </main>
+
+  <div id="toast-host" class="toast-host" aria-live="polite"></div>
   <script type="module" src="/src/web/main.ts"></script>
 </body>
 </html>

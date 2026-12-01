@@ -13,6 +13,18 @@ systemd-machine-id-setup
 dbus-uuidgen --ensure
 mkdir -p /run/dbus
 dbus-daemon --system --fork
+
+# Pre-start desktop prerequisites in parallel during early boot so Hyprland starts immediately.
+install -d -o 1000 -g 1000 -m 700 /run/user/1000
+SEATD_VTBOUND=0 seatd -g video >/run/user/1000/seatd.log 2>&1 &
+(
+    /usr/lib/systemd/systemd-udevd --daemon 2>/dev/null || true
+    udevadm trigger --action=add --subsystem-match=input 2>/dev/null || true
+) &
+setpriv --reuid=1000 --regid=1000 --init-groups \
+    dbus-daemon --session --fork --address=unix:path=/run/user/1000/kerndesk-bus \
+    >/run/user/1000/kerndesk-dbus.log 2>&1 &
+
 /usr/lib/kw/welcome
 
 console() {

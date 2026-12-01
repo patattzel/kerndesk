@@ -1,4 +1,4 @@
-// Adapted from Kernbox, copyright (c) 2026 Kernbox Contributors. MIT.
+// Adapted from Kernbox (patattzel/kernbox @ 5f04c14), copyright (c) 2026 Kernbox Contributors. MIT.
 
 export const BTN_LEFT = 0x110;
 export const BTN_RIGHT = 0x111;
@@ -109,7 +109,7 @@ const DOM_TO_LINUX: Record<string, number> = {
   Delete: 111,
   MetaLeft: 125,
   MetaRight: 126,
-  ContextMenu: 127
+  ContextMenu: 127,
 };
 
 export function domCodeToLinuxKey(code: string): number | null {
@@ -123,3 +123,74 @@ export function domButtonToLinuxBtn(button: number): number | null {
   return null;
 }
 
+export type DesktopKeyboardLayout = "ch" | "ch-fr" | "de" | "us" | "fr" | "gb";
+
+export const DESKTOP_KEYBOARD_LAYOUTS: ReadonlyArray<{
+  id: DesktopKeyboardLayout;
+  label: string;
+  hyprLayout: string;
+  hyprVariant: string;
+  xkbArgs: readonly string[];
+}> = [
+  { id: "us", label: "US", hyprLayout: "us", hyprVariant: "", xkbArgs: ["us"] },
+  { id: "ch", label: "CH (DE)", hyprLayout: "ch", hyprVariant: "", xkbArgs: ["ch"] },
+  { id: "ch-fr", label: "CH (FR)", hyprLayout: "ch", hyprVariant: "fr", xkbArgs: ["ch", "fr"] },
+  { id: "de", label: "DE", hyprLayout: "de", hyprVariant: "", xkbArgs: ["de"] },
+  { id: "fr", label: "FR", hyprLayout: "fr", hyprVariant: "", xkbArgs: ["fr"] },
+  { id: "gb", label: "UK", hyprLayout: "gb", hyprVariant: "", xkbArgs: ["gb"] },
+];
+
+export function isValidKeyboardLayout(v: string | null | undefined): v is DesktopKeyboardLayout {
+  return DESKTOP_KEYBOARD_LAYOUTS.some(l => l.id === v);
+}
+
+export function layoutSpec(layout: DesktopKeyboardLayout) {
+  return DESKTOP_KEYBOARD_LAYOUTS.find(l => l.id === layout) ?? DESKTOP_KEYBOARD_LAYOUTS[0];
+}
+
+export async function detectKeyboardLayout(): Promise<DesktopKeyboardLayout> {
+  try {
+    const saved = localStorage.getItem("kerndesk:kbdLayout");
+    if (isValidKeyboardLayout(saved)) return saved;
+  } catch {
+    // ignore storage restrictions
+  }
+
+  const langList = [...(navigator.languages || []), navigator.language || ""].map(l => l.toLowerCase());
+  const localeGuess = (): DesktopKeyboardLayout => {
+    for (const lang of langList) {
+      if (lang === "de-ch" || lang.startsWith("gsw")) return "ch";
+      if (lang === "fr-ch") return "ch-fr";
+      if (lang.startsWith("de")) return "de";
+      if (lang.startsWith("fr")) return "fr";
+      if (lang === "en-gb") return "gb";
+    }
+    return "us";
+  };
+
+  try {
+    const nav = navigator as Navigator & { keyboard?: { getLayoutMap?: () => Promise<Map<string, string>> } };
+    if (nav.keyboard?.getLayoutMap) {
+      const map = await nav.keyboard.getLayoutMap();
+      const keyZ = map.get("KeyZ");
+      const keyQ = map.get("KeyQ");
+      const minus = map.get("Minus");
+      const bracketLeft = map.get("BracketLeft");
+      if (keyZ === "y") {
+        if (minus === "'" || bracketLeft === "è") {
+          return langList.some(l => l.startsWith("fr")) ? "ch-fr" : "ch";
+        }
+        if (minus === "ß") return "de";
+        const loc = localeGuess();
+        return loc === "ch" || loc === "ch-fr" ? loc : "de";
+      }
+      if (keyQ === "a") return "fr";
+      if (map.get("Digit3") === "£" || localeGuess() === "gb") return "gb";
+      return "us";
+    }
+  } catch {
+    // Safari / Firefox / headless fallback
+  }
+
+  return localeGuess();
+}

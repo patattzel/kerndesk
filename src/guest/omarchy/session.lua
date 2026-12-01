@@ -7,6 +7,13 @@ dofile(os.getenv("HOME") .. "/.config/hypr/hyprland.lua")
 
 hl.monitor({ output = "Virtual-1", mode = "preferred", position = "auto", scale = 1 })
 hl.env("GDK_SCALE", "1")
+hl.env("XDG_SESSION_TYPE", "wayland")
+hl.env("XDG_CURRENT_DESKTOP", "Hyprland")
+hl.env("GDK_BACKEND", "wayland,x11")
+hl.env("QT_QPA_PLATFORM", "wayland;xcb")
+hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
+hl.env("ADW_DISABLE_PORTAL", "1")
+hl.env("GTK_USE_PORTAL", "0")
 
 hl.config({
   cursor = { no_hardware_cursors = true },
@@ -20,7 +27,7 @@ hl.unbind("SUPER + CTRL + L")
 
 -- Guest applications use the current display and session bus directly.
 local function bind_app(binary, keys, label, command)
-  local file = io.open("/usr/bin/" .. binary, "r")
+  local file = io.open(binary, "r")
   if file then
     file:close()
     hl.unbind(keys)
@@ -28,7 +35,10 @@ local function bind_app(binary, keys, label, command)
   end
 end
 
-bind_app("fuzzel", "SUPER + SPACE", "Applications", "fuzzel")
-bind_app("nautilus", "SUPER + SHIFT + F", "Files", "nautilus --new-window")
-bind_app("chromium", "SUPER + SHIFT + B", "Browser", "chromium")
-bind_app("nvim", "SUPER + SHIFT + N", "Editor", "foot nvim")
+bind_app("/usr/bin/fuzzel", "SUPER + SPACE", "Applications", "fuzzel")
+bind_app("/usr/local/bin/kerndesk-launch-files", "SUPER + SHIFT + F", "Files", "kerndesk-launch-files")
+bind_app("/usr/local/bin/kerndesk-launch-browser", "SUPER + SHIFT + B", "Browser", "kerndesk-launch-browser")
+bind_app("/usr/bin/nvim", "SUPER + SHIFT + N", "Editor", "foot --app-id=kerndesk-nvim nvim")
+bind_app("/usr/bin/btop", "SUPER + SHIFT + T", "System Monitor", "foot --app-id=kerndesk-btop btop")
+bind_app("/usr/local/bin/kerndesk-launch-office", "SUPER + SHIFT + O", "Office", "kerndesk-launch-office")
+bind_app("/usr/local/bin/kerndesk-cycle-wallpaper", "SUPER + CTRL + SPACE", "Next Wallpaper", "kerndesk-cycle-wallpaper")

@@ -8,7 +8,7 @@
   "healthCheckPath": "/health",
   "httpPort": 3000,
   "manifestVersion": 2,
-  "memoryLimit": 1610612736,
+  "memoryLimit": 2147483648,
   "persistentDirs": ["/var/lib/kerndesk"],
   "backupCommand": "gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js backup",
   "restoreCommand": "/usr/bin/install -d -o cloudron -g cloudron -m 700 /var/lib/kerndesk && gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js restore",
@@ -21,7 +21,7 @@
       "logoutRedirectUri": "/"
     }
   },
-  "tags": ["linux", "desktop", "wasm"],
+  "tags": ["linux", "desktop", "omarchy", "hyprland", "wasm"],
   "website": "https://github.com/patattzel/kerndesk",
   "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
   "contactEmail": "patattzel@users.noreply.github.com",

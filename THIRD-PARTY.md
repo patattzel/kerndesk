@@ -1,9 +1,11 @@
 # Third-party software
 
-KernDesk adapts the DOM-to-Linux keyboard and mouse button mapping from
-[Kernbox](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0)
-(`src/web/desktop-keys.ts`). The Kernbox MIT copyright and permission notice
-are retained in [LICENSE](LICENSE).
+KernDesk adapts the DOM-to-Linux keyboard/mouse mapping and layout detection
+(`src/web/desktop-keys.ts`), the SSRF-safe Wisp v1 TCP/UDP relay
+(`src/server/safe-wisp.ts`), and the WebSocket framebuffer streaming protocol
+(`src/server/desktop-ws.ts`) from
+[Kernbox](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0).
+The Kernbox MIT copyright and permission notice are retained in [LICENSE](LICENSE).
 
 The browser bundles [Unkernel 0.3.0-261130-3ef745b](https://github.com/pithings/unkernel/releases/tag/v0.3.0-261130-3ef745b).
 Its JavaScript SDK is MIT. The package also carries the GPL-licensed Linux

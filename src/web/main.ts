@@ -1,6 +1,19 @@
-import type { KernelHandle } from "unkernel/web";
+import type { AudioOut, KernelHandle } from "unkernel/web";
+import {
+  attachHostedDisplay,
+  DesktopConnection,
+  type HostedDisplayHandle,
+  type OmarchyAppAction,
+  type Runtime,
+} from "./cloud-desktop.js";
+import {
+  DESKTOP_KEYBOARD_LAYOUTS,
+  detectKeyboardLayout,
+  isValidKeyboardLayout,
+  layoutSpec,
+  type DesktopKeyboardLayout,
+} from "./desktop-keys.js";
 import { attachDisplay } from "./display.js";
-import { attachHostedDisplay, DesktopConnection, type Runtime } from "./cloud-desktop.js";
 import { boot, type Session } from "./guest.js";
 import { hyprland, omarchy, openbox, type DesktopProfile } from "./profiles.js";
 import { createTerminal } from "./terminal.js";
@@ -8,52 +21,369 @@ import "./styles.css";
 
 const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const profileSelect = element<HTMLSelectElement>("desktop-profile");
-const start = element<HTMLButtonElement>("start");
-const stop = element<HTMLButtonElement>("stop");
-const probe = element<HTMLButtonElement>("probe");
-const toggle = element<HTMLButtonElement>("terminal-toggle");
+const startBtn = element<HTMLButtonElement>("start");
+const splashStartBtn = element<HTMLButtonElement>("splash-start");
+const reconnectBtn = element<HTMLButtonElement>("reconnect");
+const warmReconnectBtn = element<HTMLButtonElement>("warm-reconnect-btn");
+const stopBtn = element<HTMLButtonElement>("stop");
+const probeBtn = element<HTMLButtonElement>("probe");
+const toggleBtn = element<HTMLButtonElement>("terminal-toggle");
 const panel = element("terminal-panel");
 const canvas = element<HTMLCanvasElement>("canvas");
-const status = element("status");
+const stage = element("display");
+const stageIdle = element("stage-idle");
+const statusEl = element("status");
 const displayMessage = element("display-message");
+const modePill = element("mode-pill");
+const omarchyDock = element("omarchy-dock");
+const themeSelect = element<HTMLSelectElement>("theme-select");
+const wallpaperBtn = element<HTMLButtonElement>("btn-wallpaper");
+const resolutionSelect = element<HTMLSelectElement>("resolution-select");
+const kbdSelect = element<HTMLSelectElement>("kbd-select");
+const pasteBtn = element<HTMLButtonElement>("btn-paste");
+const copyBtn = element<HTMLButtonElement>("btn-copy");
+const audioBtn = element<HTMLButtonElement>("btn-audio");
+const releaseBtn = element<HTMLButtonElement>("btn-release");
+const fullscreenBtn = element<HTMLButtonElement>("btn-fullscreen");
+const warmBanner = element("warm-banner");
+const warmBannerMeta = element("warm-banner-meta");
+const bootProgress = element("boot-progress");
+const bootBarFill = element("boot-bar-fill");
+const bootStepLabel = element("boot-step-label");
+const bootTimerEl = element("boot-timer");
+const hudTelemetry = element("hud-telemetry");
+const hudRes = element("hud-res");
+const hudFps = element("hud-fps");
+const hudTransport = element("hud-transport");
+const hudNetSep = element("hud-net-sep");
+const hudNet = element("hud-net");
+const toastHost = element("toast-host");
+
 const terminal = createTerminal(element("terminal"));
 let vm: KernelHandle | undefined;
+let audioOut: AudioOut | undefined;
+let hostedHandle: HostedDisplayHandle | undefined;
 let runtime: Runtime = { mode: "browser", storage: "local" };
 let stopHosted: (() => Promise<void>) | undefined;
-const profiles = new Map([["openbox", openbox], ["hyprland", hyprland], ["omarchy", omarchy]]);
+const profiles = new Map([
+  ["openbox", openbox],
+  ["hyprland", hyprland],
+  ["omarchy", omarchy],
+]);
 const selectedProfile = () => profiles.get(profileSelect.value) ?? openbox;
 let active = false;
 let shuttingDown = false;
+let currentLayout: DesktopKeyboardLayout = "us";
+let bootStartMs = 0;
+let bootTimerInterval = 0;
+let currentUser: Session | null = null;
+
+// Populate keyboard layout selector
+kbdSelect.innerHTML = DESKTOP_KEYBOARD_LAYOUTS.map(
+  l => `<option value="${l.id}">${l.label}</option>`
+).join("");
+
+function setState(state: "idle" | "booting" | "running" | "error") {
+  document.body.dataset.state = state;
+}
+
+function toast(message: string, kind: "info" | "success" | "error" = "info") {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.dataset.kind = kind;
+  el.textContent = message;
+  toastHost.appendChild(el);
+  window.setTimeout(() => el.remove(), 2600);
+}
 
 function showTerminal(visible: boolean) {
   panel.hidden = !visible;
-  toggle.setAttribute("aria-expanded", String(visible));
+  toggleBtn.setAttribute("aria-expanded", String(visible));
   if (visible) terminal.fit();
+}
+
+function setBootStep(step: "kernel" | "storage" | "wayland" | "desktop", label: string, pct: number) {
+  bootProgress.hidden = false;
+  bootStepLabel.textContent = label;
+  bootBarFill.style.width = `${pct}%`;
+  const order = ["kernel", "storage", "wayland", "desktop"];
+  const idx = order.indexOf(step);
+  bootProgress.querySelectorAll<HTMLElement>(".boot-step").forEach(el => {
+    const stepIdx = order.indexOf(el.dataset.step ?? "");
+    el.classList.toggle("done", stepIdx < idx);
+    el.classList.toggle("active", stepIdx === idx);
+  });
+}
+
+function startBootTimer() {
+  bootStartMs = performance.now();
+  clearInterval(bootTimerInterval);
+  bootTimerEl.textContent = "0.0s";
+  bootTimerInterval = window.setInterval(() => {
+    const secs = (performance.now() - bootStartMs) / 1000;
+    bootTimerEl.textContent = `${secs.toFixed(1)}s`;
+  }, 100);
+}
+
+function stopBootTimer() {
+  clearInterval(bootTimerInterval);
+  bootTimerInterval = 0;
+}
+
+function setRunningControls(visible: boolean, isOmarchy: boolean, isBrowser: boolean) {
+  omarchyDock.hidden = !(visible && isOmarchy);
+  themeSelect.hidden = !(visible && isOmarchy);
+  wallpaperBtn.hidden = !(visible && isOmarchy);
+  resolutionSelect.hidden = !visible;
+  kbdSelect.hidden = !visible;
+  pasteBtn.hidden = !visible;
+  copyBtn.hidden = !visible;
+  releaseBtn.hidden = !visible;
+  audioBtn.hidden = !(visible && isBrowser && Boolean(audioOut));
+  hudTelemetry.hidden = !visible;
+  hudNetSep.hidden = !(visible && runtime.wisp);
+  hudNet.hidden = !(visible && runtime.wisp);
 }
 
 function report(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
-  status.textContent = message;
+  statusEl.textContent = message;
+  setState("error");
   terminal.line(message);
   showTerminal(true);
 }
 
-async function session(): Promise<Session | null> {
+async function fetchSession(): Promise<Session | null> {
   const response = await fetch("/api/session", { cache: "no-store" });
   if (response.status === 401) return null;
   if (!response.ok) throw new Error("KernDesk could not load your session.");
   return response.json();
 }
 
+async function waylandExecLocal(current: KernelHandle, command: string, input?: string, timeoutMs = 10_000) {
+  const wrapper = [
+    'export XDG_RUNTIME_DIR="/run/user/$(id -u)"',
+    'export WAYLAND_DISPLAY="$(cat "$XDG_RUNTIME_DIR/kerndesk-wayland-display" 2>/dev/null || echo wayland-1)"',
+    'export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/kerndesk-bus"',
+    'export OMARCHY_PATH=/usr/share/omarchy',
+    'for s in "$XDG_RUNTIME_DIR"/hypr/*/.socket.sock; do [ -S "$s" ] && { d="${s%/*}"; export HYPRLAND_INSTANCE_SIGNATURE="${d##*/}"; break; }; done',
+    command,
+  ].join("\n");
+  return current.exec("sh", ["-c", wrapper], {
+    signal: AbortSignal.timeout(timeoutMs),
+    ...(input !== undefined ? { input } : {}),
+  });
+}
+
+async function applyLocalKeyboardLayout(current: KernelHandle, profile: DesktopProfile, layout: DesktopKeyboardLayout, notify: boolean) {
+  const spec = layoutSpec(layout);
+  try {
+    if (profile.id === "arch-omarchy" || profile.id === "debian-hyprland") {
+      const lua = `hl.config({ input = { kb_layout = "${spec.hyprLayout}", kb_variant = "${spec.hyprVariant}" } })`;
+      const fallback = `hyprctl -i 0 keyword input:kb_layout ${spec.hyprLayout} && hyprctl -i 0 keyword input:kb_variant '${spec.hyprVariant}'`;
+      const res = await waylandExecLocal(current, `hyprctl -i 0 eval '${lua}' >/dev/null 2>&1 || (${fallback})`);
+      if (notify && res.exitCode === 0) toast(`Keyboard → ${spec.label}`, "success");
+    } else {
+      const res = await current.exec("setxkbmap", [...spec.xkbArgs], {
+        env: { DISPLAY: ":0" },
+        signal: AbortSignal.timeout(5_000),
+      });
+      if (notify && res.exitCode === 0) toast(`Keyboard → ${spec.label}`, "success");
+    }
+  } catch {
+    // ignore if guest compositor isn't accepting layout commands yet
+  }
+}
+
+async function populateLocalThemes(current: KernelHandle) {
+  try {
+    const res = await waylandExecLocal(
+      current,
+      'cur=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || echo tokyo-night); printf "%s\\n" "$cur"; ls -1 /usr/share/omarchy/themes 2>/dev/null | sort'
+    );
+    const lines = res.stdout.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const currentTheme = lines[0] || "tokyo-night";
+    const themes = lines.slice(1);
+    if (themes.length) populateThemeSelect(currentTheme, themes);
+  } catch {
+    // ignore
+  }
+}
+
+function populateThemeSelect(currentTheme: string, themes: string[]) {
+  const formatName = (slug: string) =>
+    slug
+      .split("-")
+      .map(part => (part ? part[0].toUpperCase() + part.slice(1) : ""))
+      .join(" ");
+  themeSelect.innerHTML = themes
+    .map(t => `<option value="${t}" ${t === currentTheme ? "selected" : ""}>${formatName(t)}</option>`)
+    .join("");
+}
+
+const LOCAL_APP_CMDS: Record<OmarchyAppAction, string> = {
+  launcher: "pkill -x fuzzel 2>/dev/null || fuzzel",
+  terminal: "foot --app-id=kerndesk-terminal",
+  files: "kerndesk-launch-files",
+  browser: "kerndesk-launch-browser",
+  editor: "foot --app-id=kerndesk-nvim nvim",
+  monitor: "foot --app-id=kerndesk-btop btop",
+  office: "kerndesk-launch-office",
+  wallpaper: "kerndesk-cycle-wallpaper",
+};
+
+async function launchOmarchyApp(app: OmarchyAppAction) {
+  if (hostedHandle) {
+    hostedHandle.launchApp(app);
+    canvas.focus();
+    return;
+  }
+  const current = vm;
+  if (!current) return;
+  const cmd = LOCAL_APP_CMDS[app];
+  if (!cmd) return;
+  canvas.focus();
+  const escaped = cmd.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  await waylandExecLocal(
+    current,
+    `hyprctl -i 0 eval 'hl.dispatch("exec", "${escaped}")' >/dev/null 2>&1 || (setsid -f sh -c '${cmd}' </dev/null >/dev/null 2>&1)`
+  ).catch(() => {});
+}
+
+async function sendClipboardToDesktop(text: string, paste: boolean) {
+  if (!text) return;
+  if (hostedHandle) {
+    hostedHandle.sendClipboard(text, paste);
+    canvas.focus();
+    return;
+  }
+  const current = vm;
+  if (!current) return;
+  const profile = selectedProfile();
+  try {
+    if (profile.id === "arch-omarchy" || profile.id === "debian-hyprland") {
+      await waylandExecLocal(current, "wl-copy >/dev/null 2>&1", text.slice(0, 256 * 1024));
+      if (paste && current.evdev) {
+        current.evdev.releaseAll();
+        await new Promise(r => setTimeout(r, 35));
+        current.evdev.key(29, true);
+        current.evdev.key(42, true);
+        await new Promise(r => setTimeout(r, 20));
+        current.evdev.key(47, true);
+        await new Promise(r => setTimeout(r, 25));
+        current.evdev.key(47, false);
+        await new Promise(r => setTimeout(r, 15));
+        current.evdev.key(42, false);
+        current.evdev.key(29, false);
+      }
+      toast(`Pasted ${text.length} chars to desktop`, "success");
+    } else {
+      await current.exec("sh", ["-c", "xclip -selection clipboard && xclip -selection primary"], {
+        env: { DISPLAY: ":0" },
+        input: text.slice(0, 256 * 1024),
+        signal: AbortSignal.timeout(5_000),
+      });
+      toast(`Copied ${text.length} chars to X11 clipboard`, "success");
+    }
+  } catch {
+    toast("Clipboard helper unavailable in guest", "error");
+  }
+  canvas.focus();
+}
+
+async function copyDesktopClipboard() {
+  if (hostedHandle) {
+    hostedHandle.requestClipboard();
+    canvas.focus();
+    return;
+  }
+  const current = vm;
+  if (!current) return;
+  const profile = selectedProfile();
+  try {
+    const res =
+      profile.id === "arch-omarchy" || profile.id === "debian-hyprland"
+        ? await waylandExecLocal(current, "wl-paste --no-newline 2>/dev/null || wl-paste --primary --no-newline 2>/dev/null || true")
+        : await current.exec("sh", ["-c", "xclip -o -selection clipboard 2>/dev/null || xclip -o -selection primary 2>/dev/null || true"], {
+            env: { DISPLAY: ":0" },
+            signal: AbortSignal.timeout(5_000),
+          });
+    if (!res.stdout) {
+      toast("Desktop clipboard is empty", "info");
+      return;
+    }
+    await writeToBrowserClipboard(res.stdout);
+  } catch {
+    toast("Could not read desktop clipboard", "error");
+  }
+  canvas.focus();
+}
+
+async function writeToBrowserClipboard(text: string) {
+  if (!text) {
+    toast("Desktop clipboard is empty", "info");
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`Copied ${text.length} chars from desktop`, "success");
+  } catch {
+    window.prompt("Copy text from Linux desktop:", text);
+  }
+}
+
+function parseSelectedResolution(): { width: number; height: number } {
+  const val = resolutionSelect.value;
+  if (val === "fit") {
+    const rect = stage.getBoundingClientRect();
+    const w = Math.max(640, Math.min(1920, Math.floor(rect.width / 2) * 2));
+    const h = Math.max(480, Math.min(1200, Math.floor(rect.height / 2) * 2));
+    return { width: w || 1280, height: h || 720 };
+  }
+  const [w, h] = val.split("x").map(Number);
+  return { width: w || 1024, height: h || 640 };
+}
+
+function applyResolution() {
+  const { width, height } = parseSelectedResolution();
+  if (hostedHandle) {
+    hostedHandle.resize(width, height);
+    toast(`Display → ${width}×${height}`, "info");
+    canvas.focus();
+    return;
+  }
+  if (vm) {
+    vm.updateDisplaySize({ width, height });
+    toast(`Display → ${width}×${height}`, "info");
+    canvas.focus();
+  }
+}
+
 async function runBrowserDesktop(user: Session, profile: DesktopProfile, connection?: DesktopConnection) {
-  status.textContent = "Booting Linux in this browser…";
+  setState("booting");
+  startBootTimer();
+  setBootStep("kernel", "Booting Linux WebAssembly kernel…", 20);
+  statusEl.textContent = "Booting Linux in this browser…";
   let diskError = "";
-  const guest = await boot(profile, user, terminal.line, error => {
-    diskError = `Disk write failed: ${String(error)}`;
-    report(diskError);
-  }, connection);
+  const initialDisplay = parseSelectedResolution();
+  const guest = await boot({
+    profile,
+    session: user,
+    runtime,
+    display: initialDisplay,
+    log: terminal.line,
+    onDiskError: error => {
+      diskError = `Disk write failed: ${String(error)}`;
+      report(diskError);
+    },
+    onAudioState: state => {
+      audioBtn.textContent = state === "running" ? "Audio On" : state === "muted" ? "Muted" : "Audio";
+    },
+    connection,
+  });
   const current = guest.vm;
   vm = current;
+  audioOut = guest.audio;
   const heartbeat = connection?.heartbeat(error => {
     diskError = String(error);
     void current.stop({ code: 1, reason: diskError });
@@ -63,35 +393,74 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
   try {
     const disk = guest.localDisk;
     if (!connection && !disk?.persistent) throw new Error(disk?.notice ?? "The browser could not open a persistent desktop disk.");
+    setBootStep("storage", profile.prepareMessage, 48);
     let seenScanout = false;
     let desktopReady = false;
+    const isOmarchy = profile.id === "arch-omarchy";
+
     const revealDesktop = () => {
       if (!seenScanout || !desktopReady || !canvas.hidden || shuttingDown) return;
       clearTimeout(readinessTimeout);
+      stopBootTimer();
+      setBootStep("desktop", "Omarchy ready", 100);
+      bootProgress.hidden = true;
       canvas.hidden = false;
+      stageIdle.hidden = true;
       displayMessage.hidden = true;
-      status.textContent = diskError || `Desktop running locally · ${guest.backend === "server" ? "Cloudron" : guest.backend === "opfs" ? "OPFS" : "IndexedDB"} storage`;
-      probe.disabled = false;
+      setState("running");
+      const elapsed = ((performance.now() - bootStartMs) / 1000).toFixed(1);
+      statusEl.textContent =
+        diskError ||
+        `Desktop running locally · ${guest.backend === "server" ? "Cloudron" : guest.backend === "opfs" ? "OPFS" : "IndexedDB"} storage`;
+      hudTransport.textContent = `WebGL2 · ${elapsed}s`;
+      probeBtn.disabled = false;
+      setRunningControls(true, isOmarchy, true);
+      void applyLocalKeyboardLayout(current, profile, currentLayout, false);
+      if (isOmarchy) void populateLocalThemes(current);
     };
-    detachDisplay = attachDisplay(current, canvas, () => {
-      seenScanout = true;
-      revealDesktop();
-    });
-    stop.disabled = false;
-    status.textContent = profile.prepareMessage;
-    showTerminal(true);
-    const installer = await current.spawn("sh", ["-c", profile.desktopScript, "kerndesk", "--install"], { pty: false });
-    const [, , result] = await Promise.all([terminal.read(installer.stdout), terminal.read(installer.stderr), installer.ended]);
-    if (shuttingDown) {
-      await current.exited;
-      return;
-    }
-    if (result.type !== "exit" || result.code !== 0) throw new Error("Desktop package installation failed. See the terminal for details.");
 
-    status.textContent = `Starting ${profile.name} and waiting for a GPU frame…`;
+    detachDisplay = attachDisplay(current, canvas, {
+      onScanout: () => {
+        seenScanout = true;
+        revealDesktop();
+      },
+      onMetrics: ({ fps, width, height }) => {
+        hudRes.textContent = `${width}×${height}`;
+        hudFps.textContent = `${fps} fps`;
+      },
+      onPaste: text => {
+        void sendClipboardToDesktop(text, true);
+      },
+      onCopyShortcut: () => {
+        void copyDesktopClipboard();
+      },
+    });
+
+    stopBtn.disabled = false;
+    statusEl.textContent = profile.prepareMessage;
+    // Keep terminal open during Debian cold install; for pre-baked Omarchy keep splash clean unless user opens it
+    if (!isOmarchy) showTerminal(true);
+
+    if (!isOmarchy) {
+      const installer = await current.spawn("sh", ["-c", profile.desktopScript, "kerndesk", "--install"], { pty: false });
+      const [, , result] = await Promise.all([terminal.read(installer.stdout), terminal.read(installer.stderr), installer.ended]);
+      if (shuttingDown) {
+        await current.exited;
+        return;
+      }
+      if (result.type !== "exit" || result.code !== 0) {
+        throw new Error("Desktop package installation failed. See the terminal for details.");
+      }
+    }
+
+    setBootStep("wayland", `Starting ${profile.name}…`, 74);
+    statusEl.textContent = `Starting ${profile.name} and waiting for a GPU frame…`;
     const desktop = await current.spawn("sh", ["-c", profile.desktopScript], { pty: false });
     const readinessFailure = new Promise<never>((_resolve, reject) => {
-      readinessTimeout = window.setTimeout(() => reject(new Error("The desktop did not present a GPU frame. See the terminal for details.")), 90_000);
+      readinessTimeout = window.setTimeout(
+        () => reject(new Error("The desktop did not present a GPU frame. See the terminal for details.")),
+        165_000
+      );
     });
     const readDesktop = async () => {
       const decoder = new TextDecoder();
@@ -100,6 +469,12 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
         const message = decoder.decode(chunk, { stream: true });
         terminal.line(message.trimEnd());
         output = (output + message).slice(-512);
+        if (message.includes("[omarchy] services ready")) {
+          setBootStep("wayland", "Starting Hyprland Wayland compositor…", 64);
+        }
+        if (message.includes("[omarchy] hyprland ready")) {
+          setBootStep("desktop", "Launching Omarchy wallpaper & terminal…", 86);
+        }
         if (output.includes(profile.readyMessage)) {
           desktopReady = true;
           revealDesktop();
@@ -117,44 +492,83 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
     }
     if (shuttingDown) {
       const exit = await current.exited;
-      status.textContent = diskError || (exit.code === 0 ? "Desktop shut down." : `Desktop stopped: ${exit.reason}`);
+      statusEl.textContent = diskError || (exit.code === 0 ? "Desktop shut down." : `Desktop stopped: ${exit.reason}`);
+      setState("idle");
     } else {
       throw new Error(diskError || "The Linux desktop exited. See the terminal for details.");
     }
   } finally {
-    // Keep the lease alive until the VM has stopped sending writes.
+    stopBootTimer();
     clearTimeout(readinessTimeout);
     detachDisplay?.();
     if (!shuttingDown) await current.stop();
     else await current.exited;
     heartbeat?.();
+    audioOut = undefined;
   }
 }
 
 async function runHostedDesktop(connection: DesktopConnection) {
-  status.textContent = "Starting Omarchy on Cloudron…";
-  stop.disabled = false;
+  setState("booting");
+  startBootTimer();
+  setBootStep(
+    connection.reconnected ? "desktop" : "wayland",
+    connection.reconnected ? "Reconnecting to warm Cloudron desktop…" : "Starting Omarchy on Cloudron…",
+    connection.reconnected ? 90 : 55
+  );
+  statusEl.textContent = connection.reconnected ? "Reconnecting to Omarchy on Cloudron…" : "Starting Omarchy on Cloudron…";
+  stopBtn.disabled = false;
   let timer = 0;
-  let detach: (() => void) | undefined;
+  let handle: HostedDisplayHandle | undefined;
+  let revealed = false;
+
   try {
     await new Promise<void>((resolve, reject) => {
       timer = window.setTimeout(() => reject(new Error("The Cloudron desktop did not present a frame.")), 180_000);
-      detach = attachHostedDisplay(connection, canvas, () => {
-        if (shuttingDown) return;
-        clearTimeout(timer);
-        canvas.hidden = false;
-        displayMessage.hidden = true;
-        status.textContent = "Desktop running on Cloudron · Cloudron storage";
-      }, error => {
-        if (!shuttingDown) reject(error);
+      handle = attachHostedDisplay(connection, canvas, {
+        onFrame: () => {
+          if (shuttingDown || revealed) return;
+          revealed = true;
+          clearTimeout(timer);
+          stopBootTimer();
+          bootProgress.hidden = true;
+          canvas.hidden = false;
+          stageIdle.hidden = true;
+          displayMessage.hidden = true;
+          setState("running");
+          statusEl.textContent = "Desktop running on Cloudron · Cloudron storage";
+          setRunningControls(true, true, false);
+          if (currentLayout !== "us") handle?.setLayout(currentLayout);
+          handle?.listThemes();
+        },
+        onMetrics: ({ fps, width, height, transport }) => {
+          hudRes.textContent = `${width}×${height}`;
+          hudFps.textContent = fps > 0 ? `${fps} fps` : "idle";
+          hudTransport.textContent = transport === "ws" ? "Cloudron WS" : "Cloudron HTTP";
+        },
+        onThemes: ({ current, themes }) => {
+          if (themes.length) populateThemeSelect(current, themes);
+        },
+        onClipboardData: text => {
+          void writeToBrowserClipboard(text);
+        },
+        onNotice: (msg, kind) => toast(msg, kind),
+        onError: error => {
+          if (!shuttingDown) reject(error);
+        },
       });
+      hostedHandle = handle;
+
       stopHosted = async () => {
         shuttingDown = true;
-        stop.disabled = true;
-        detach?.();
-        status.textContent = "Shutting down and saving the Cloudron disk…";
+        stopBtn.disabled = true;
+        handle?.detach();
+        statusEl.textContent = "Shutting down and saving the Cloudron disk…";
         try {
-          status.textContent = await connection.close() ? "Desktop shut down." : "Cloudron stopped the guest before a clean shutdown.";
+          statusEl.textContent = (await connection.close())
+            ? "Desktop shut down."
+            : "Cloudron stopped the guest before a clean shutdown.";
+          setState("idle");
           resolve();
         } catch (error) {
           reject(error);
@@ -162,23 +576,45 @@ async function runHostedDesktop(connection: DesktopConnection) {
       };
     });
   } finally {
+    stopBootTimer();
     clearTimeout(timer);
-    detach?.();
+    handle?.detach();
+    hostedHandle = undefined;
     stopHosted = undefined;
   }
 }
 
-async function run(user: Session, profile: DesktopProfile) {
+async function refreshWarmStatus() {
+  if (runtime.storage !== "server" || runtime.mode !== "cloudron" || active) {
+    warmBanner.hidden = true;
+    reconnectBtn.hidden = true;
+    return;
+  }
+  const st = await DesktopConnection.status().catch(() => null);
+  const canReconnect = Boolean(st?.canReconnect);
+  warmBanner.hidden = !canReconnect;
+  reconnectBtn.hidden = !canReconnect;
+  if (canReconnect && st?.bootMs) {
+    warmBannerMeta.textContent = `Live on Cloudron (booted in ${(st.bootMs / 1000).toFixed(1)}s) — reconnect instantly.`;
+  }
+}
+
+async function run(user: Session, profile: DesktopProfile, reconnect = false) {
   if (active) return;
   active = true;
+  warmBanner.hidden = true;
+  reconnectBtn.hidden = true;
   profileSelect.disabled = true;
-  start.disabled = true;
+  startBtn.disabled = true;
+  splashStartBtn.disabled = true;
+  splashStartBtn.hidden = true;
   terminal.reset();
   let connection: DesktopConnection | undefined;
   try {
     if (runtime.storage === "server") {
-      status.textContent = "Opening your Cloudron disk…";
-      connection = await DesktopConnection.open();
+      statusEl.textContent = reconnect ? "Reconnecting to your Cloudron desktop…" : "Opening your Cloudron disk…";
+      const { width, height } = parseSelectedResolution();
+      connection = await DesktopConnection.open({ reconnect, width, height });
       if (runtime.mode === "cloudron") await runHostedDesktop(connection);
       else await runBrowserDesktop(user, profile, connection);
     } else {
@@ -192,16 +628,24 @@ async function run(user: Session, profile: DesktopProfile) {
   } catch (error) {
     report(error);
   } finally {
-    if (connection) await connection.close().catch(report);
+    if (connection && runtime.mode === "browser") await connection.close().catch(report);
+    else if (connection && shuttingDown) await connection.close().catch(() => {});
     vm = undefined;
+    hostedHandle = undefined;
     active = false;
     shuttingDown = false;
+    bootProgress.hidden = true;
+    setRunningControls(false, false, false);
     profileSelect.disabled = runtime.storage === "server";
-    start.disabled = false;
-    stop.disabled = true;
-    probe.disabled = true;
+    startBtn.disabled = false;
+    splashStartBtn.disabled = false;
+    splashStartBtn.hidden = false;
+    stopBtn.disabled = true;
+    probeBtn.disabled = true;
     canvas.hidden = true;
+    stageIdle.hidden = false;
     displayMessage.hidden = false;
+    void refreshWarmStatus();
   }
 }
 
@@ -209,11 +653,11 @@ async function shutdown(profile: DesktopProfile) {
   const current = vm;
   if (!current) return;
   shuttingDown = true;
-  stop.disabled = true;
-  probe.disabled = true;
-  status.textContent = runtime.storage === "server" ? "Shutting down and saving the Cloudron disk…" : "Shutting down and saving the browser disk…";
+  stopBtn.disabled = true;
+  probeBtn.disabled = true;
+  statusEl.textContent =
+    runtime.storage === "server" ? "Shutting down and saving the Cloudron disk…" : "Shutting down and saving the browser disk…";
   const deadline = AbortSignal.timeout(profile.shutdownTimeoutMs);
-  // The guest's poweroff script syncs/unmounts the ext4 disk before exiting.
   const poweroff = current.exec("sudo", ["poweroff"], { signal: deadline }).catch(() => {});
   const expired = new Promise<void>(resolve => deadline.addEventListener("abort", () => resolve(), { once: true }));
   const outcome = await Promise.race([current.exited, expired]);
@@ -224,58 +668,186 @@ async function shutdown(profile: DesktopProfile) {
 async function checkGraphics(profile: DesktopProfile) {
   const current = vm;
   if (!current) return;
-  probe.disabled = true;
+  probeBtn.disabled = true;
   showTerminal(true);
   const result = await current.exec("sh", profile.graphicsProbe, {
     signal: AbortSignal.timeout(25_000),
   });
   terminal.line(result.stdout);
   if (result.stderr) terminal.line(result.stderr);
-  if (vm === current && !shuttingDown) probe.disabled = false;
+  if (vm === current && !shuttingDown) probeBtn.disabled = false;
 }
 
 function updateProfileLabel() {
   const profile = selectedProfile();
   displayMessage.textContent = `${profile.distribution} · ${profile.name}`;
+  splashStartBtn.textContent = profile.id === "arch-omarchy" ? "Launch Omarchy" : `Launch ${profile.name}`;
+  modePill.textContent =
+    runtime.mode === "cloudron"
+      ? "Cloudron Hosted"
+      : runtime.storage === "server"
+        ? "Browser · Cloudron Disk"
+        : profile.id === "arch-omarchy"
+          ? "Omarchy Local"
+          : "Local Dev";
 }
 
+// Event wiring
 profileSelect.onchange = () => {
   updateProfileLabel();
-  status.textContent = "Ready to start.";
+  statusEl.textContent = "Ready to start.";
 };
-toggle.onclick = () => showTerminal(Boolean(panel.hidden));
-stop.onclick = () => void (stopHosted ? stopHosted() : shutdown(selectedProfile())).catch(report);
-probe.onclick = () => void checkGraphics(selectedProfile()).catch(error => {
-  if (!shuttingDown && vm) {
-    report(error);
-    probe.disabled = false;
-  }
-});
-void session().then(async user => {
-  if (!user) {
-    element("sign-in").hidden = false;
-    status.textContent = "Sign in to start your desktop.";
-    return;
-  }
-  const settings = await fetch("/api/runtime", { cache: "no-store" });
-  if (!settings.ok) throw new Error("KernDesk could not load its runtime configuration.");
-  runtime = await settings.json();
-  if (runtime.storage === "server") profileSelect.value = "omarchy";
-  if (runtime.mode === "cloudron") {
-    probe.hidden = true;
-    toggle.hidden = true;
-  }
-  element("profile").textContent = user.name;
-  const logout = element<HTMLFormElement>("sign-out");
-  logout.hidden = !user.sso;
-  logout.onsubmit = event => {
-    if (!active) return;
-    event.preventDefault();
-    status.textContent = "Shut down the desktop before signing out.";
+toggleBtn.onclick = () => showTerminal(Boolean(panel.hidden));
+stopBtn.onclick = () => void (stopHosted ? stopHosted() : shutdown(selectedProfile())).catch(report);
+probeBtn.onclick = () =>
+  void checkGraphics(selectedProfile()).catch(error => {
+    if (!shuttingDown && vm) {
+      report(error);
+      probeBtn.disabled = false;
+    }
+  });
+
+omarchyDock.querySelectorAll<HTMLButtonElement>(".dock-btn").forEach(btn => {
+  btn.onclick = () => {
+    const app = btn.dataset.app as OmarchyAppAction | undefined;
+    if (app) void launchOmarchyApp(app);
   };
-  updateProfileLabel();
-  status.textContent = "Ready to start.";
-  profileSelect.disabled = runtime.storage === "server";
-  start.disabled = false;
-  start.onclick = () => void run(user, selectedProfile());
-}).catch(report);
+});
+
+kbdSelect.onchange = () => {
+  const val = kbdSelect.value;
+  if (!isValidKeyboardLayout(val)) return;
+  currentLayout = val;
+  try {
+    localStorage.setItem("kerndesk:kbdLayout", val);
+  } catch {
+    // ignore
+  }
+  if (hostedHandle) hostedHandle.setLayout(val);
+  else if (vm) void applyLocalKeyboardLayout(vm, selectedProfile(), val, true);
+  canvas.focus();
+};
+
+themeSelect.onchange = () => {
+  const theme = themeSelect.value;
+  if (!theme) return;
+  if (hostedHandle) {
+    hostedHandle.setTheme(theme);
+  } else if (vm) {
+    void waylandExecLocal(vm, `kerndesk-set-theme "${theme}"`, undefined, 25_000)
+      .then(res => toast(res.exitCode === 0 ? `Theme → ${theme}` : `Theme switch failed`, res.exitCode === 0 ? "success" : "error"))
+      .catch(() => {});
+  }
+  canvas.focus();
+};
+
+wallpaperBtn.onclick = () => {
+  void launchOmarchyApp("wallpaper");
+  toast("Switched wallpaper", "info");
+};
+
+resolutionSelect.onchange = () => applyResolution();
+
+pasteBtn.onclick = async () => {
+  let text = "";
+  try {
+    if (navigator.clipboard?.readText) text = await navigator.clipboard.readText();
+  } catch {
+    // Safari fallback
+  }
+  if (!text) {
+    const manual = window.prompt("Paste text to send to the Omarchy desktop clipboard:");
+    if (!manual) return;
+    text = manual;
+  }
+  await sendClipboardToDesktop(text, true);
+};
+
+copyBtn.onclick = () => void copyDesktopClipboard();
+
+releaseBtn.onclick = () => {
+  hostedHandle?.releaseAll();
+  vm?.evdev?.releaseAll();
+  toast("Released modifier keys", "info");
+  canvas.focus();
+};
+
+audioBtn.onclick = () => {
+  if (!audioOut) return;
+  void audioOut.resume();
+  audioOut.muted = !audioOut.muted;
+  audioBtn.textContent = audioOut.muted ? "Muted" : "Audio On";
+  toast(audioOut.muted ? "Audio muted" : "Audio enabled", "info");
+  canvas.focus();
+};
+
+fullscreenBtn.onclick = () => {
+  if (document.fullscreenElement) {
+    void document.exitFullscreen().catch(() => {});
+  } else {
+    void stage.requestFullscreen?.().catch(() => {});
+  }
+  canvas.focus();
+};
+
+let fitResizeTimer = 0;
+const scheduleFitResize = () => {
+  if (resolutionSelect.value !== "fit" || !active) return;
+  clearTimeout(fitResizeTimer);
+  fitResizeTimer = window.setTimeout(() => applyResolution(), 280);
+};
+new ResizeObserver(scheduleFitResize).observe(stage);
+document.addEventListener("fullscreenchange", scheduleFitResize);
+
+// Auto-detect keyboard layout once at startup
+void detectKeyboardLayout().then(detected => {
+  currentLayout = detected;
+  kbdSelect.value = detected;
+});
+
+// Boot session bootstrap
+void fetchSession()
+  .then(async user => {
+    currentUser = user;
+    if (!user) {
+      element("sign-in").hidden = false;
+      statusEl.textContent = "Sign in to start your desktop.";
+      return;
+    }
+    const settings = await fetch("/api/runtime", { cache: "no-store" });
+    if (!settings.ok) throw new Error("KernDesk could not load its runtime configuration.");
+    runtime = await settings.json();
+    if (runtime.storage === "server") profileSelect.value = "omarchy";
+    if (runtime.mode === "cloudron") {
+      probeBtn.hidden = true;
+      toggleBtn.hidden = true;
+    }
+    element("profile").textContent = user.name;
+    const logout = element<HTMLFormElement>("sign-out");
+    logout.hidden = !user.sso;
+    logout.onsubmit = event => {
+      if (!active) return;
+      event.preventDefault();
+      statusEl.textContent = "Shut down the desktop before signing out.";
+    };
+    updateProfileLabel();
+    statusEl.textContent = "Ready to start.";
+    profileSelect.disabled = runtime.storage === "server";
+    startBtn.disabled = false;
+    splashStartBtn.disabled = false;
+    splashStartBtn.textContent = selectedProfile().id === "arch-omarchy" ? "Launch Omarchy" : "Launch Desktop";
+    startBtn.onclick = () => {
+      if (currentUser) void run(currentUser, selectedProfile(), false);
+    };
+    splashStartBtn.onclick = () => {
+      if (currentUser) void run(currentUser, selectedProfile(), false);
+    };
+    reconnectBtn.onclick = () => {
+      if (currentUser) void run(currentUser, selectedProfile(), true);
+    };
+    warmReconnectBtn.onclick = () => {
+      if (currentUser) void run(currentUser, selectedProfile(), true);
+    };
+    await refreshWarmStatus();
+  })
+  .catch(report);

@@ -4,11 +4,13 @@ import { once } from "node:events";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { WebSocket } from "ws";
 import { createApp } from "../src/server/app.js";
 import { cloudronConfig } from "../src/server/auth.js";
 import { mirrorUrl } from "../src/server/mirror.js";
 import { ManagedDisks } from "../src/server/managed-disks.js";
 import { restoreBackup } from "../src/server/cloudron-backup.js";
+import { isBlockedIp, SafeWispServer } from "../src/server/safe-wisp.js";
 
 test("mirror resolves Debian's encoded package versions", () => {
   assert.equal(mirrorUrl("/pool/main/libx/libfoo_1%2bdeb13u1_arm64.deb")?.href,
@@ -218,6 +220,11 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
     const restored = (await (await first("/session", "POST")).json()).token;
     assert.deepEqual(Buffer.from(await (await first(tail, "GET", restored)).arrayBuffer()), bytes);
     assert.equal((await first(tail, "GET", token)).status, 409);
+    const statusRes = await first("/status", "GET");
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json() as { active: boolean; mode: string };
+    assert.equal(statusJson.active, true);
+    assert.equal(statusJson.mode, "browser");
     assert.equal((await first("/session", "DELETE", restored)).status, 200);
   } finally {
     await managed.close();
@@ -225,3 +232,66 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("SafeWispServer blocks private, loopback, metadata, NAT64, and Cloudron IP ranges", () => {
+  for (const blocked of [
+    "0.0.0.0",
+    "127.0.0.1",
+    "10.0.0.1",
+    "100.64.0.1",
+    "169.254.169.254",
+    "172.16.0.10",
+    "172.18.0.1",
+    "192.168.1.1",
+    "224.0.0.1",
+    "::1",
+    "::",
+    "::ffff:127.0.0.1",
+    "::ffff:169.254.169.254",
+    "64:ff9b::10.0.0.1",
+    "2002:7f00:0001::1",
+    "fc00::1",
+    "fd12:3456::1",
+    "fe80::1",
+  ]) {
+    assert.equal(isBlockedIp(blocked), true, `expected ${blocked} to be blocked`);
+  }
+  for (const allowed of ["1.1.1.1", "8.8.8.8", "93.184.216.34", "2606:4700:4700::1111"]) {
+    assert.equal(isBlockedIp(allowed), false, `expected ${allowed} to be allowed`);
+  }
+});
+
+test("WebSocket Wisp relay enforces Origin and session authentication and completes Wisp handshake", async () => {
+  const wisp = new SafeWispServer({ allowPrivateNetwork: false });
+  await wisp.start();
+  const webRoot = await mkdtemp(join(tmpdir(), "kerndesk-ws-test-"));
+  const server = createApp({ webRoot, config: null, localMode: true, wisp }).listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const runtime = await fetch(`http://127.0.0.1:${address.port}/api/runtime`).then(r => r.json()) as { wisp: boolean };
+    assert.equal(runtime.wisp, true);
+
+    // Wrong origin must be rejected with 403
+    const badOrigin = new WebSocket(`ws://127.0.0.1:${address.port}/ws/desktop/wisp`, {
+      headers: { Origin: "https://evil.example" },
+    });
+    const [, badRes] = await once(badOrigin, "unexpected-response");
+    assert.equal((badRes as { statusCode: number }).statusCode, 403);
+
+    // Matching origin connects and receives Wisp v1 initial CONTINUE packet (type 0x03, stream 0)
+    const goodWs = new WebSocket(`ws://127.0.0.1:${address.port}/ws/desktop/wisp`, {
+      headers: { Origin: `http://127.0.0.1:${address.port}` },
+    });
+    const [firstMsg] = await once(goodWs, "message") as [Buffer];
+    assert.equal(firstMsg[0], 0x03);
+    assert.equal(firstMsg.readUInt32LE(1), 0);
+    goodWs.close();
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    await wisp.close();
+    await rm(webRoot, { recursive: true, force: true });
+  }
+});
+

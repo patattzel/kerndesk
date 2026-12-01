@@ -10,7 +10,19 @@ chmod 644 "$root/var/lib/pacman/local/ALPM_DB_VERSION"
 install -Dm755 "$here/init.sh" "$root/usr/local/sbin/kw-init"
 install -Dm755 "$here/poweroff.sh" "$root/usr/local/sbin/poweroff"
 install -Dm644 "$here/session.lua" "$root/usr/local/share/kerndesk/omarchy.lua"
-# Decode the default theme on the build host and keep its aspect ratio.
+install -Dm755 "$here/kerndesk-set-theme.sh" "$root/usr/local/bin/kerndesk-set-theme"
+install -Dm755 "$here/kerndesk-cycle-wallpaper.sh" "$root/usr/local/bin/kerndesk-cycle-wallpaper"
+install -Dm755 "$here/kerndesk-launch-files.sh" "$root/usr/local/bin/kerndesk-launch-files"
+install -Dm755 "$here/kerndesk-launch-browser.sh" "$root/usr/local/bin/kerndesk-launch-browser"
+install -Dm755 "$here/kerndesk-launch-office.sh" "$root/usr/local/bin/kerndesk-launch-office"
+
+# Populate TLS CA trust bundle from the build host so HTTPS (curl, git, pacman, Chromium) works immediately.
+if [ -f /etc/ssl/certs/ca-certificates.crt ]; then
+    install -Dm644 /etc/ssl/certs/ca-certificates.crt "$root/etc/ca-certificates/extracted/tls-ca-bundle.pem"
+    install -Dm644 /etc/ssl/certs/ca-certificates.crt "$root/etc/ca-certificates/extracted/ca-bundle.trust.crt"
+fi
+
+# Decode the default Tokyo Night wallpaper on the build host and keep its aspect ratio.
 dwebp -quiet "$root/usr/share/omarchy/themes/tokyo-night/backgrounds/0-liftoff.webp" \
     -resize 0 800 -o "$root/usr/local/share/kerndesk/wallpaper.png"
 install -dm755 "$root/dev" "$root/proc" "$root/sys" "$root/run" "$root/tmp" "$root/data" "$root/home/user"
@@ -42,5 +54,39 @@ printf 'archomarchy\n' > "$root/usr/lib/kw-distro"
 printf '%s\n' "$KERNDESK_OMARCHY_IMAGE_ID" > "$root/usr/lib/kw-image"
 install -m644 /dev/null "$root/etc/machine-id"
 cp -a "$root/etc/skel/." "$root/home/user/"
+
+# Pre-bake user desktop defaults & Chromium flags so first boot is fast and Chromium works from any launcher.
+install -dm755 \
+    "$root/home/user/.config/omarchy" \
+    "$root/home/user/Desktop" \
+    "$root/home/user/Documents" \
+    "$root/home/user/Downloads" \
+    "$root/home/user/Music" \
+    "$root/home/user/Pictures" \
+    "$root/home/user/Public" \
+    "$root/home/user/Templates" \
+    "$root/home/user/Videos"
+printf 'foot.desktop\n' > "$root/home/user/.config/xdg-terminals.list"
+printf '%s\n' '{"version":1,"idle":{"screensaver":0,"lock":0}}' > "$root/home/user/.config/omarchy/shell.json"
+cat > "$root/home/user/.config/user-dirs.dirs" <<'XDGDIRS'
+XDG_DESKTOP_DIR="$HOME/Desktop"
+XDG_DOWNLOAD_DIR="$HOME/Downloads"
+XDG_TEMPLATES_DIR="$HOME/Templates"
+XDG_PUBLICSHARE_DIR="$HOME/Public"
+XDG_DOCUMENTS_DIR="$HOME/Documents"
+XDG_MUSIC_DIR="$HOME/Music"
+XDG_PICTURES_DIR="$HOME/Pictures"
+XDG_VIDEOS_DIR="$HOME/Videos"
+XDGDIRS
+cat > "$root/home/user/.config/chromium-flags.conf" <<'CHRFLAGS'
+--ozone-platform=wayland
+--no-sandbox
+--disable-gpu-sandbox
+--disable-dev-shm-usage
+--no-first-run
+--no-default-browser-check
+--disable-sync
+CHRFLAGS
+
 chown -R 1000:1000 "$root/home/user"
 chmod 750 "$root/home/user"

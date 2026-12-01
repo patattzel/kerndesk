@@ -1,40 +1,25 @@
 # Roadmap
 
-## 0.1 · Browser desktop prototype
+## 0.1 · Browser desktop prototype (Completed)
 
-- Boot Debian ARM64 in an Unkernel worker.
-- Render an Xorg and Openbox session through VirtIO-GPU and WebGL2. Enable
-  guest Vulkan when a browser WebGPU adapter is available.
-- Persist a local ext4 overlay and guard writes with a per-profile Web Lock.
-- Package the HTTP and OIDC service for Cloudron. Run browser and container
-  checks in GitHub Actions.
+- Boot Debian ARM64 in an Unkernel worker with VirtIO-GPU, WebGL2, and optional WebGPU Vulkan.
+- Persist a local ext4 overlay with per-profile Web Locks and Cloudron OIDC packaging.
 
-## Wayland and Hyprland
+## 0.2 · Wayland, Hyprland & Omarchy 4.5 (Completed)
 
-- Provide a native Hyprland profile with its own disk and verify pointer
-  motion, keyboard input and persistence with the Foot Wayland terminal.
-- Validate additional Wayland clients, desktop shortcuts and session
-  services. Exercise the nested backend against a compositor that provides
-  `wl_compositor` v6.
-- Run the graphics suite with a hardware browser adapter and with WebGPU
-  unavailable. Check current Firefox and Safari when they meet the runtime
-  requirements.
+- Build a reproducible, signature-verified Arch Linux ARM + Omarchy 4.5 EROFS image (584 pinned packages).
+- Run Hyprland natively over VirtIO-GPU (`virgl` in browser, `llvmpipe` hosted on Cloudron) with Tokyo Night wallpaper, 24 live Omarchy themes, Foot, Fuzzel, Neovim, and btop.
+- Integrate Kernbox foundation: SSRF-safe Wisp v1 TCP/UDP internet relay, WebSocket `deflate-raw` display/input streaming, coherent 32 MiB LRU CloudDisk caching, persistent server file descriptors, warm hosted session instant reconnect, auto-detected keyboard layouts (`US`/`CH`/`DE`/`FR`/`UK`), Wayland clipboard sync, dynamic display resizing, and WebAudio output.
+- Optimize cold & warm startup via parallel early-boot `seatd`/`udev`/`dbus`, pre-seeded TLS CA bundle, and persistent core `fontconfig` caching.
 
-## Arch Linux ARM and Omarchy
+## 0.3 · Full Omarchy App & Shell Parity (Next)
 
-- The experimental profile builds an Arch Linux ARM `kwroot` image from
-  pinned signed packages and starts Hyprland, the Omarchy shell and Foot.
-- Verify more Omarchy applications and theme changes. Define the subset of
-  desktop services the browser can support, including PipeWire and portals.
-- Design signed package updates and test them against existing browser disks.
-- Measure cold boot, compositor startup and storage on more browsers and
-  hardware before promoting the profile.
+- Verify interactive Quickshell bar/widgets across hardware WebGL2 adapters and software compositing.
+- Complete graphical verification and tuning for Nautilus (GTK4/glycin), Omarchy Chromium, and LibreOffice under Wayland.
+- Add PipeWire media bridge and full XDG Desktop Portal integration.
+- Design signed package updates against persistent user disks.
 
-## Cloudron Community App and backups
+## 0.4 · Cloudron Community App Release
 
-- Install the candidate image on Cloudron and verify OIDC, HTTP ranges and
-  backup restoration through the platform.
-- Verify concurrent hosted users and improve browser-mode disk latency.
-- Add opt-in import for browser-local prototype disks.
-- Publish a tested image and a CloudronVersions.json entry that pins its
-  immutable digest. Include corresponding source and third-party notices.
+- Verify live deployment, OIDC, WebSockets, and backup/restore on a production Cloudron 10+ server.
+- Publish tested GHCR `--target with-omarchy` image and pin its immutable digest in `CloudronVersions.json`.

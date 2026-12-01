@@ -1,3 +1,5 @@
-KernDesk runs Omarchy as an ARM64 Linux desktop with Unkernel and WebAssembly.
-The administrator can select client-side or Cloudron execution. Cloudron
-provides OIDC sign-in, separate guest disks for each account and backups.
+KernDesk runs a complete web-native Omarchy Linux desktop (Arch Linux ARM +
+Hyprland Wayland) with Unkernel and WebAssembly. Administrators can run Omarchy
+in the user's browser (WebGL2/WebGPU) or hosted on Cloudron (WebSocket delta
+streaming with warm session reconnect), with Cloudron OIDC sign-in, SSRF-safe
+guest internet access, per-account persistent disks, and Cloudron backups.

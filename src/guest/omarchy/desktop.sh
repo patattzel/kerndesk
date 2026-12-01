@@ -5,6 +5,7 @@ export XDG_RUNTIME_DIR="/run/user/$(id -u)"
 export OMARCHY_PATH=/usr/share/omarchy
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
 export LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock AQ_DRM_DEVICES=/dev/dri/card0
+export GDK_BACKEND=wayland ADW_DISABLE_PORTAL=1 GTK_USE_PORTAL=0
 export LC_ALL=C.UTF-8
 unset DISPLAY WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 
@@ -32,13 +33,27 @@ case "${1:-}" in
         ;;
 esac
 
+if ! grep -qx 'upper=data' /run/kw-base; then
+    echo "The guest could not mount its writable overlay."
+    cat /run/kw-overlay.msg 2>/dev/null || true
+    exit 1
+fi
 [ -c /dev/dri/card0 ] || { echo "Guest DRM device is missing"; exit 1; }
-sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$XDG_RUNTIME_DIR"
-sudo env SEATD_VTBOUND=0 seatd -g video > "$XDG_RUNTIME_DIR/seatd.log" 2>&1 &
-seat=$!
+[ -d "$XDG_RUNTIME_DIR" ] || sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$XDG_RUNTIME_DIR"
+
+# Reuse seatd and session D-Bus pre-started in init.sh, or start them on demand.
+seat=
+bus=
+if [ ! -S "$SEATD_SOCK" ]; then
+    sudo env SEATD_VTBOUND=0 seatd -g video > "$XDG_RUNTIME_DIR/seatd.log" 2>&1 &
+    seat=$!
+fi
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/kerndesk-bus"
-dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" > "$XDG_RUNTIME_DIR/kerndesk-dbus.log" 2>&1 &
-bus=$!
+if [ ! -S "$XDG_RUNTIME_DIR/kerndesk-bus" ]; then
+    dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" > "$XDG_RUNTIME_DIR/kerndesk-dbus.log" 2>&1 &
+    bus=$!
+fi
+
 wm=
 shell=
 terminal=
@@ -52,40 +67,31 @@ trap '
     [ -z "$ready" ] || rm -f "$ready"
     [ -z "$shell_rc" ] || rm -f "$shell_rc"
     rm -f "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
-    sudo kill "$seat" 2>/dev/null || true
+    [ -z "$seat" ] || sudo kill "$seat" 2>/dev/null || true
 ' EXIT
 trap 'exit 0' INT TERM
 
-for attempt in $(seq 1 40); do
+for attempt in $(seq 1 80); do
     if [ -S "$SEATD_SOCK" ] && [ -S "$XDG_RUNTIME_DIR/kerndesk-bus" ]; then break; fi
-    # sudo can already own the launcher while seatd is still opening its socket.
-    if [ ! -d "/proc/$seat" ] || ! kill -0 "$bus" 2>/dev/null || [ "$attempt" -eq 40 ]; then
+    if [ "$attempt" -eq 80 ]; then
         echo "The virtual seat or D-Bus session did not start"
-        cat "$XDG_RUNTIME_DIR/seatd.log" "$XDG_RUNTIME_DIR/kerndesk-dbus.log"
+        cat "$XDG_RUNTIME_DIR/seatd.log" "$XDG_RUNTIME_DIR/kerndesk-dbus.log" 2>/dev/null || true
         exit 1
     fi
-    sleep .25
+    sleep .1
 done
 
-sudo udevadm control --timeout=2 --ping 2>/dev/null || sudo /usr/lib/systemd/systemd-udevd --daemon
-sudo udevadm trigger --action=add --subsystem-match=input
-sudo udevadm settle --timeout=5 || true
+if ! sudo udevadm control --timeout=1 --ping 2>/dev/null; then
+    sudo /usr/lib/systemd/systemd-udevd --daemon
+fi
+sudo udevadm trigger --action=add --subsystem-match=input 2>/dev/null || true
+sudo udevadm settle --timeout=4 || true
+echo "[omarchy] services ready"
 
 omarchy_state="$HOME/.local/state/omarchy"
 theme_state="$omarchy_state/current"
 if [ ! -e "$theme_state/theme.name" ]; then
-    OMARCHY_THEME_HEADLESS=1 omarchy-theme-set tokyo-night
-fi
-if command -v xdg-user-dirs-update >/dev/null; then xdg-user-dirs-update; fi
-if [ ! -e "$HOME/.config/xdg-terminals.list" ]; then
-    mkdir -p "$HOME/.config"
-    printf 'foot.desktop\n' > "$HOME/.config/xdg-terminals.list"
-fi
-shell_config="$HOME/.config/omarchy/shell.json"
-if [ ! -e "$shell_config" ]; then
-    mkdir -p "$(dirname "$shell_config")"
-    # Locking assumes a local login password. The browser profile uses Cloudron or local access.
-    printf '%s\n' '{"version":1,"idle":{"screensaver":0,"lock":0}}' > "$shell_config"
+    OMARCHY_THEME_HEADLESS=1 omarchy-theme-set tokyo-night >/dev/null 2>&1 || true
 fi
 
 config=/usr/local/share/kerndesk/omarchy.lua
@@ -98,15 +104,15 @@ dofile("/usr/local/share/kerndesk/omarchy.lua")
 hl.config({
   input = { repeat_rate = 0 },
   animations = { enabled = false },
-  decoration = { blur = { enabled = false } },
+  decoration = { blur = { enabled = false }, shadow = { enabled = false } },
 })
 LUA
 fi
 
-# Wait for both Wayland and Hyprland's control socket before launching clients.
+# Wait for both Wayland and Hyprland's control socket with tight 100ms polling.
 start-hyprland -- --config "$config" > "$XDG_RUNTIME_DIR/kerndesk-hyprland.log" 2>&1 &
 wm=$!
-for attempt in $(seq 1 100); do
+for attempt in $(seq 1 600); do
     for socket in "$XDG_RUNTIME_DIR"/wayland-*; do
         if [ -S "$socket" ]; then export WAYLAND_DISPLAY="${socket##*/}"; break; fi
     done
@@ -118,23 +124,41 @@ for attempt in $(seq 1 100); do
         fi
     done
     if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then break; fi
-    if ! kill -0 "$wm" 2>/dev/null || [ "$attempt" -eq 100 ]; then
+    if ! kill -0 "$wm" 2>/dev/null || [ "$attempt" -eq 600 ]; then
         cat "$XDG_RUNTIME_DIR/kerndesk-hyprland.log"
         exit 1
     fi
-    sleep .5
+    sleep .1
+done
+# Ensure libinput has attached the virtual keyboard before Foot maps so wl_keyboard focus is immediate.
+for attempt in $(seq 1 15); do
+    if hyprctl -i 0 devices 2>/dev/null | grep -q 'kwinput-keyboard'; then break; fi
+    sleep .3
 done
 printf '%s\n' "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
+echo "[omarchy] hyprland ready"
 dbus-update-activation-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 
-background="$(readlink -f "$theme_state/background" || true)"
+# Resolve current theme wallpaper (decoding cached PNG from WebP when needed).
+background="$(readlink -f "$theme_state/background" 2>/dev/null || true)"
+theme_name="$(cat "$theme_state/theme.name" 2>/dev/null || echo tokyo-night)"
 if command -v swaybg >/dev/null; then
+    render_bg=""
     case "$background" in
-        *.png|*.jpg|*.jpeg) ;;
-        *) background=/usr/local/share/kerndesk/wallpaper.png ;;
+        *.png|*.jpg|*.jpeg) render_bg="$background" ;;
+        *.webp)
+            mkdir -p "$HOME/.cache/kerndesk/wallpapers"
+            cached="$HOME/.cache/kerndesk/wallpapers/${theme_name}-$(basename "$background" .webp).png"
+            if [ -f "$cached" ]; then
+                render_bg="$cached"
+            else
+                render_bg=/usr/local/share/kerndesk/wallpaper.png
+            fi
+            ;;
+        *) render_bg=/usr/local/share/kerndesk/wallpaper.png ;;
     esac
-    if [ -f "$background" ]; then
-        nice -n 5 swaybg --image "$background" --mode fill > "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1 &
+    if [ -f "$render_bg" ]; then
+        nice -n 5 swaybg --image "$render_bg" --mode fill > "$XDG_RUNTIME_DIR/kerndesk-background.log" 2>&1 &
         wallpaper=$!
     fi
 fi
@@ -153,21 +177,32 @@ PROMPT_COMMAND=(__kerndesk_first_prompt "${PROMPT_COMMAND[@]}")
 BASHRC
 KERNDESK_FOOT_READY="$ready" foot --app-id=kerndesk-terminal --font='DejaVu Sans Mono:size=11' bash --rcfile "$shell_rc" -i &
 terminal=$!
-for attempt in $(seq 1 60); do
+for attempt in $(seq 1 350); do
     if [ -s "$ready" ]; then break; fi
-    if ! kill -0 "$terminal" 2>/dev/null || [ "$attempt" -eq 60 ]; then
+    if ! kill -0 "$terminal" 2>/dev/null || [ "$attempt" -eq 350 ]; then
         echo "The guest Wayland terminal did not start"
         cat "$XDG_RUNTIME_DIR/kerndesk-hyprland.log"
         exit 1
     fi
-    sleep .5
+    sleep .15
 done
 
-# Quickshell's experimental browser path competes with input on llvmpipe.
-if [ "${KERNDESK_HOSTED:-}" != 1 ]; then
-    # Skip the physical boot splash handoff and give the desktop priority.
+# In hosted software-rendering mode, wait for Foot to map and for Hyprland's post-map
+# Xwayland/llvmpipe initialization stall to clear so keyboard input works immediately.
+if [ "${KERNDESK_HOSTED:-}" = 1 ]; then
+    for attempt in $(seq 1 80); do
+        if hyprctl -i 0 activewindow 2>/dev/null | grep -q 'kerndesk-terminal'; then
+            sleep 1
+            if hyprctl -i 0 activewindow 2>/dev/null | grep -q 'kerndesk-terminal'; then
+                break
+            fi
+        fi
+        sleep .5
+    done
+else
+    # Start Quickshell asynchronously after desktop & Foot are interactive.
     printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
-    OMARCHY_STARTUP_BACKGROUND="$background" \
+    OMARCHY_STARTUP_BACKGROUND="${render_bg:-/usr/local/share/kerndesk/wallpaper.png}" \
         QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
         nice -n 10 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
     shell=$!

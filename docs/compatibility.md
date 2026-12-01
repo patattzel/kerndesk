@@ -133,29 +133,53 @@ handoff. Unkernel's overlay name must contain only lowercase ASCII letters
 and digits. The image uses `archomarchy`, and startup checks that Unkernel
 mounted the writable overlay on the data disk.
 
-The browser end-to-end test checks scanout pixels, Wayland, the app launcher,
-mouse position and persistence of files created through the virtual keyboard.
-A second test opens the expanded image in Chromium with a server-managed
-disk, writes a file, shuts down and reads the file from a hosted Node Unkernel
-session in a fresh browser context.
-It also types into hosted Foot, takes a live backup of the frozen ext4 disk
-and shuts the guest down. Node integration tests verify disk isolation for
-two mocked OIDC identities and restore checkpointed disk bytes. The tests
-ran on the local runner. Deployment and backup transport on an installed
-Cloudron instance remain unverified.
+The browser end-to-end test (`test/browser/omarchy.spec.ts`) checks scanout
+pixels, Wayland (`wl_compositor`, `wl_output`, `wl_seat`, `xdg_wm_base`),
+Omarchy top-bar dock and 24-theme dropdown population, SSRF-safe Wisp outbound
+HTTPS (`curl -fsSI https://example.com` returning `HTTP/2 200` using the
+pre-seeded `/etc/ca-certificates/extracted/tls-ca-bundle.pem`), the Swaybg
+wallpaper layer, the Fuzzel app launcher via `Super+Space`, mouse position, and
+persistence of files created through the virtual keyboard across clean shutdown
+and browser reload.
+
+A second test (`test/browser/managed-omarchy.spec.ts`) opens the expanded image
+in Chromium with a server-managed disk backed by the 32 MiB coherent 4 KiB-page
+LRU `CloudDisk` cache and persistent server file descriptor (reducing full boot
+`GET /api/desktop/disk` requests to ~17), writes a file, shuts down, and reads
+the file from a hosted Node Unkernel session in a fresh browser context. The
+hosted session streams `deflate-raw` frames and evdev input/control over
+`/ws/desktop/display` (`Cloudron WS`), accepts keyboard input directly into
+hosted Foot after waiting for `kwinput-keyboard` and post-map Hyprland IPC
+readiness, reconnects instantaneously across a full browser reload via the warm
+session banner, takes a live `fsfreeze` backup of the frozen ext4 disk, and
+shuts the guest down cleanly. Seven Node integration tests (`test/server.test.ts`)
+verify OIDC state/PKCE/nonce/signature checks, disk isolation, `SafeWispServer`
+SSRF IPv4/IPv6/NAT64/Cloudron blocking, and `/ws/desktop/wisp` origin and
+handshake enforcement. The tests ran on the local Linux runner; deployment and
+backup transport on a live Cloudron instance remain unverified.
+
+On 2026-12-01, Wayland clipboard sync (`wl-copy >/dev/null 2>&1` and `wl-paste`)
+was verified inside hosted Omarchy (`hello-omarchy` round-trip), alongside the
+24-theme switcher (`kerndesk-set-theme`), wallpaper cycler
+(`kerndesk-cycle-wallpaper`), and auto-detected keyboard layouts (US, CH, CH-FR,
+DE, FR, UK) applied via Hyprland 0.56 Lua `hl.config` IPC.
 
 The expanded image includes Nautilus 51.1, Omarchy Chromium 148.0.7778.96,
-LibreOffice 26.8.1, Neovim 0.12.6 and Fuzzel 1.15.0. Nautilus started as a
-guest process but did not map a Wayland window during browser probes with
-either GTK's Cairo or GL renderer. Its logs report a missing Mutter service
-channel. Chromium and LibreOffice also did not present windows during the
-short launch probes. General guest internet access, profile-specific Vulkan,
-PipeWire media, full portal behavior and online upgrades remain open.
+LibreOffice 26.8.1, Neovim 0.12.6, btop, and Fuzzel 1.15.0. All binaries run
+without ARMv8.3 SIGILL (`chromium --version` and `soffice.bin --version` exit 0),
+and launcher wrappers (`kerndesk-launch-files`, `kerndesk-launch-browser`,
+`kerndesk-launch-office`) configure Wayland/no-sandbox flags and disable missing
+`org.freedesktop.portal.Settings` D-Bus activation (`ADW_DISABLE_PORTAL=1`,
+`GTK_USE_PORTAL=0`). Full interactive window presentation of Nautilus,
+Chromium, LibreOffice, and Quickshell widgets under software rendering remains
+partial/slow; profile-specific Vulkan, PipeWire media, full XDG portal
+behavior, and online upgrades remain open.
 
 ```sh
 docker build --target omarchy-image --output type=local,dest=public/distros .
 npm run build
-KERNDESK_TEST_OMARCHY=1 npm run test:browser -- '/omarchy\.spec\.ts$' '/managed-omarchy\.spec\.ts$'
+KERNDESK_TEST_OMARCHY=1 npm run test:browser -- '/omarchy\.spec\.ts$'
+KERNDESK_TEST_OMARCHY=1 npm run test:browser -- '/managed-omarchy\.spec\.ts$' --output managed-test-results
 ```
 
 [Arch Linux ARM Hyprland package](https://archlinuxarm.org/packages/aarch64/hyprland),

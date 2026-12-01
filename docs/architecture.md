@@ -4,91 +4,87 @@
 
 ```mermaid
 flowchart LR
-  Browser["Browser · Vite UI"] -->|"Cloudron OIDC session"| Node["Cloudron · Node.js"]
-  Browser <-->|"WebGL2 frames, local input and PTY"| Local["Browser · Unkernel"]
-  Local <-->|"Authenticated block I/O"| Node
-  Browser <-->|"Compressed frames and input"| Node
-  Node <-->|"Shared display and evdev"| Hosted["Cloudron worker · Unkernel"]
-  Node --> Disks["Per-account ext4 disks"]
+  Browser["Browser · Omarchy Web UI"] -->|"Cloudron OIDC Cookie"| Node["Cloudron · Node.js 24"]
+  Browser <-->|"WebGL2/WebGPU, WebAudio, Local Input"| Local["Browser · Unkernel"]
+  Local <-->|"Coherent 32 MiB LRU CloudDisk"| Node
+  Local <-->|"WS /ws/desktop/wisp"| Wisp["SafeWispServer · SSRF-Safe TCP/UDP"]
+  Browser <-->|"WS /ws/desktop/display (deflate-raw + JSON)"| Node
+  Node <-->|"Shared Display, Evdev & Hyprland IPC"| Hosted["Cloudron Worker · Unkernel SMP"]
+  Hosted <-->|"Internal Loopback Wisp"| Wisp
+  Node --> Disks["Per-Account 4 GiB Sparse ext4 Disks"]
   Hosted --> Disks
-  Disks -->|"Cloudron backup hook"| Backup["Cloudron backup site"]
+  Disks -->|"fsfreeze + Cloudron Backup Hook"| Backup["Cloudron Backup Site"]
 ```
 
-The Cloudron app selects a deployment-wide execution mode. The browser mode
-runs Unkernel on the client and connects its writable disk to authenticated
-HTTP block I/O. The SDK's worker protocol currently accepts fixed disk specs,
-so managed browser sessions attach the custom device to an inline kernel.
-This profile uses one guest CPU. Browser-local Debian and Omarchy development
-profiles continue to use the SDK worker, Web Locks and OPFS or IndexedDB.
+The Cloudron app selects a deployment-wide execution mode:
 
-Cloudron mode uses one worker per hosted session. Both modes boot the same
-ARM64 image and give the guest VirtIO-GPU. Browser mode uses WebGL2 and can
-expose Vulkan via WebGPU. Cloudron mode uses 2D KMS with Mesa llvmpipe and
-serves bounded deflate-compressed scanout frames. The HTTP API accepts
-validated keyboard and pointer events. The host has neither a guest command
-API nor a general guest network relay.
+- **Browser mode (`KERNDESK_EXECUTION=browser`):** Runs Unkernel on the client
+  with WebGL2 (`virgl`), optional WebGPU Vulkan (`kwvk`), WebCodecs VA-API
+  (`kwva`), and WebAudio (`kwsnd`). Its writable disk (`CloudDisk`) uses a
+  coherent 32 MiB 4 KiB-page LRU read/write-through cache backed by a persistent
+  server `FileHandle` over authenticated block I/O. Guest internet traffic
+  routes through `/ws/desktop/wisp` to `SafeWispServer`.
+- **Cloudron hosted mode (`KERNDESK_EXECUTION=cloudron`):** Runs one SMP
+  Unkernel worker per active user on Cloudron with 2D VirtIO-KMS (`llvmpipe`),
+  internal SSRF-safe Wisp internet, and low-latency WebSocket streaming
+  (`/ws/desktop/display`) using FNV-1a sampled frame hashing (`0 bytes/s` when
+  idle) and `deflate-raw` compression (with automatic HTTP fallback if a proxy
+  blocks WebSockets). Disconnected sessions remain warm until
+  `KERNDESK_IDLE_TIMEOUT_MS` expires so reloading reconnects instantly.
 
-### Omarchy guest
+### Omarchy guest & fast startup
 
-The read-only EROFS image combines pinned Arch Linux ARM and Omarchy packages.
-The builder verifies archive hashes and Pacman signatures. A browser-oriented
-init starts udev, seatd and D-Bus without physical hardware provisioning.
-Hyprland loads Omarchy's configuration. Swaybg presents the default Tokyo
-Night wallpaper or a selected PNG or JPEG, Fuzzel lists installed desktop
-apps, and Foot provides the terminal.
-Quickshell starts as an experimental client in browser mode. Hosted sessions
-use Swaybg and Fuzzel while software compositing is in use.
+The read-only EROFS image combines 584 pinned, signature-verified Arch Linux ARM
+and Omarchy 4.5 packages. To keep startup fast:
+
+1. `prepare-image.sh` pre-seeds verified TLS CA trust anchors, XDG directories,
+   Wayland Chromium flags (`/home/user/.config/chromium-flags.conf`), Omarchy
+   shell defaults, and the decoded Tokyo Night wallpaper at image build time.
+2. `init.sh` starts `seatd`, `systemd-udevd` (with input trigger), and the
+   user's session D-Bus in parallel during early boot.
+3. `desktop.sh` reuses the pre-started services, builds a persistent core
+   `fontconfig` cache once on `omarchy.ext4` (caching Noto fonts lazily in the
+   background), and launches Hyprland + Swaybg + Foot with 100 ms readiness
+   polling.
+4. Guest helpers (`/usr/local/bin/kerndesk-*`) provide live switching across all
+   24 installed Omarchy themes (decoding `.webp` wallpapers on demand),
+   wallpaper cycling, and tuned Wayland app launchers for Nautilus, Chromium,
+   and LibreOffice.
 
 ## Kernbox reuse
 
-Kernbox's browser VM manager and desktop view provided the reference for
-Unkernel worker startup, the persistent data disk, shared-memory input and
-cross-origin isolation. KernDesk carries over the DOM-to-evdev key and button
-mapping with its MIT notice. The display now takes VirtIO-GPU scanout frames
-from Unkernel's browser renderer. Kernbox's OIDC addon and per-user storage
-layout informed the Cloudron service and backup design.
-[Kernbox revision reviewed](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0)
+KernDesk builds independently on proven patterns from
+[Kernbox](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0)
+(MIT license preserved in [LICENSE](LICENSE)):
 
-## Cloudron identity and storage
+- DOM-to-Linux evdev mapping and automatic keyboard layout detection
+  (`src/web/desktop-keys.ts`) adapted for live Hyprland `kb_layout`/`kb_variant`
+  switching.
+- In-process SSRF-safe Wisp v1 TCP/UDP relay (`src/server/safe-wisp.ts`)
+  blocking loopback, RFC1918, metadata, NAT64, 6to4, and Cloudron-internal IP
+  ranges.
+- Binary WebSocket framebuffer streaming with sampled frame hashing and
+  `deflate-raw` compression (`src/server/desktop-ws.ts`).
+- Cloudron OIDC multi-user isolation, `env.sh`, and Node V8 compile cache
+  (`scripts/cloudron-start.sh`).
+
+## Cloudron identity, storage, and backup
 
 Cloudron's OIDC addon supplies a verified issuer and subject. KernDesk hashes
-that pair to derive the account directory. Signed, expiring HttpOnly cookies
-carry identity. Desktop resources require the account cookie and a matching
-temporary lease. State-changing routes also require the app origin.
+`[iss, sub]` with SHA-256 to derive `/var/lib/kerndesk/accounts/<identity>/`.
+Signed, expiring `__Host-` HttpOnly cookies carry identity. All state-changing
+HTTP requests and WebSocket upgrades enforce strict `Origin` validation.
 
-Each account owns one 4 GiB sparse ext4 disk under
-`/var/lib/kerndesk/accounts/<identity>/`. One lease owns the disk across
-browsers. A single Node process serializes operations for each account.
-Browser guests send bounded sector reads, writes, and explicit durable
-flushes in order. Hosted guests attach the same disk directly. Mode changes
-require a restart and should follow clean session shutdowns.
-The OIDC issuer and subject must remain stable for a restored account to find
-its original disk.
+Each account owns one 4 GiB sparse `omarchy.ext4` disk with a single-writer
+lease. Cloudron's `backupCommand` calls the running server over a private Unix
+socket (`/var/lib/kerndesk/backup.sock`) to flush browser disk handles or
+`fsfreeze` hosted ext4 disks while copying sparse checkpoints to
+`/app/data/kerndesk-backup`. The `restoreCommand` validates and swaps disks
+atomically while offline.
 
-## Backup and restore
-
-Cloudron mounts the live disks as a persistent directory. A backup hook asks
-the app to copy sparse disks into `/app/data/kerndesk-backup` over a private
-Unix socket. Writes from browser guests pause for the duration of their
-disk copy. This captures committed disk blocks with ext4 crash-recovery
-semantics. Hosted guests freeze the ext4 backing filesystem during their
-copy and thaw in a cleanup step. The hook publishes the staged checkpoint
-after all accounts have been copied.
-
-The Cloudron restore hook validates the backup layout, stages the restored
-disks and replaces the accounts directory while the app is offline.
-Cloudron controls backup storage, encryption and retention. Browser-local
-development disks remain on the device that created them.
-[Cloudron manifest backup and restore hooks](https://docs.cloudron.io/packaging/manifest/#backupcommand)
-
-A Community App release needs a successfully tested image, publicly
-resolvable distribution metadata and a `CloudronVersions.json` entry
-pointing at the image digest. After testing and publishing the image, generate
-the initial community index from the immutable image and Git commit.
+To generate a `CloudronVersions.json` community app index once an immutable
+image digest is published:
 
 ```sh
 npm run --silent cloudron:versions -- "$IMAGE_WITH_DIGEST" "$SOURCE_COMMIT" > CloudronVersions.json
 ```
-
-Later releases append entries to the existing index. The checked-in manifest
-also supports source-based custom builds.

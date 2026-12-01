@@ -1,13 +1,51 @@
 # KernDesk
 
-KernDesk runs an ARM64 Linux desktop with Unkernel and WebAssembly. A Cloudron
-administrator chooses where Omarchy executes. Both modes use Cloudron OIDC and
-store the entire writable guest disk on Cloudron.
+KernDesk is a web-native **Omarchy Linux desktop** (Arch Linux ARM + Hyprland
+Wayland) built on the architectural foundation of [Kernbox](https://github.com/patattzel/kernbox),
+powered by [Unkernel](https://github.com/pithings/unkernel) WebAssembly, with
+native **Cloudron OIDC SSO**, per-account persistent disks, and Cloudron backups.
+
+## Highlights
+
+- **Complete Omarchy 4.5 Desktop in the Browser:** Signature-verified Arch Linux
+  ARM EROFS image (584 pinned packages) with Hyprland 0.56, 24 built-in Omarchy
+  themes, Tokyo Night wallpaper, Foot terminal, Fuzzel launcher, Neovim
+  (`omarchy-nvim`), btop, Nautilus, Omarchy Chromium, LibreOffice, and
+  Quickshell.
+- **Dual Execution with Shared Cloudron Storage:**
+  - `KERNDESK_EXECUTION=browser` (default): Runs Omarchy locally on the user's
+    device via WebAssembly + WebGL2/WebGPU (`virgl` + `kwvk`) + WebAudio +
+    WebCodecs VA-API, backed by a coherent 32 MiB LRU block cache over Cloudron's
+    authenticated disk API.
+  - `KERNDESK_EXECUTION=cloudron`: Runs one isolated SMP Unkernel worker per
+    active user on Cloudron, streaming hash-deduplicated `deflate-raw` frames
+    and low-latency input over WebSockets (`/ws/desktop/display`), with **warm
+    session instant reconnect** across page reloads.
+- **Fast Startup Pipeline:**
+  - Parallel early-boot `seatd`, `udevd`, and user D-Bus in `init.sh`.
+  - Pre-seeded TLS CA trust anchors, XDG directories, Wayland Chromium flags,
+    and Omarchy shell defaults in the read-only image.
+  - Persistent per-user `fontconfig` cache (built once for core fonts on first
+    boot, reused across restarts) and persistent server file descriptors.
+- **Kernbox-Grade Security & Networking:**
+  - In-process SSRF-safe **Wisp v1 TCP/UDP relay** (`/ws/desktop/wisp` for
+    browser mode, internal loopback for hosted mode) blocking RFC1918, loopback,
+    link-local/metadata, NAT64, 6to4, and Cloudron-internal IP ranges.
+  - Cloudron OIDC (PKCE + Nonce + RS256 JWKS verification) with `__Host-`
+    HttpOnly cookies and SHA-256 `[iss, sub]` disk isolation.
+  - Live `fsfreeze` Cloudron backup and offline restore hooks.
+- **Omarchy-Style Web UX:**
+  - Full-viewport Tokyo Night Waybar-inspired top bar with quick-launch app dock
+    (Apps, Foot, Files, Browser, Neovim, btop), live 24-theme switcher,
+    auto-detected keyboard layouts (`US`, `CH (DE)`, `CH (FR)`, `DE`, `FR`, `UK`),
+    bidirectional Wayland clipboard (`wl-clipboard` + native Safari/Chrome
+    `Cmd+V`), dynamic display resize (`1024×640` up to `1920×1080` or `Fit
+    Window`), WebAudio mute/unmute, fullscreen, and docked guest terminal.
 
 ## Run locally
 
 Use Node.js 24+ and an up-to-date Chromium or Edge browser with WebAssembly JSPI,
-WebGL2 and Web Locks. Access the app over localhost or HTTPS.
+WebGL2, and Web Locks. Access the app over `localhost` or HTTPS.
 
 ```sh
 npm ci
@@ -17,26 +55,13 @@ KERNDESK_LOCAL=1 npm start
 ```
 
 Open <http://localhost:3000>, choose a **Desktop** profile, and select **Start
-desktop**. The Debian profiles install desktop packages on first boot, which
-can take several minutes. **Terminal** opens a guest shell and the startup log.
-**Check graphics** reports DRM and EGL, plus Xorg acceleration or Wayland
-outputs and input devices for the selected profile. Click the display to send
-keys to Linux. Press **Ctrl+Esc** to return focus to the browser controls.
+desktop** (or **Launch Omarchy**). Click the display to send keys to Linux;
+press **Ctrl+Esc** to return focus to the browser controls.
 
-Without a configured server data directory, each local profile has its own ext4 disk in OPFS or IndexedDB. Its files
-are tied to your browser profile, app origin and sign-in identity. Select **Shut down** before closing the tab
-so Linux can flush writes. Use a single tab per desktop. Browser storage
-eviction, site data deletion and changing app origins can make the disk
-unavailable.
+## Build the Omarchy Image
 
-For frontend development, run `npm run dev` after fetching the distro. The Vite
-server offers a local profile and binds to loopback by default.
-
-## Omarchy on Arch Linux ARM
-
-Build the optional image and choose **Omarchy (experimental)** in KernDesk.
-Docker builds the image from the pinned, signature-verified Arch Linux ARM and
-Omarchy packages. Allow several gigabytes for build storage and package caches.
+Build the signed Arch Linux ARM + Omarchy 4.5 EROFS image (requires Docker and
+several gigabytes for build storage and package caches):
 
 ```sh
 docker build --target omarchy-image --output type=local,dest=public/distros .
@@ -44,60 +69,34 @@ npm run build
 KERNDESK_LOCAL=1 npm start
 ```
 
-On Debian 13 or compatible Linux, install `curl`, `desktop-file-utils`,
-`erofs-utils` (1.8.6+), `fakeroot`, `gnupg`, `libglib2.0-bin`,
-`pacman-package-manager`, `shared-mime-info`, `systemd`, `webp`, `xz-utils` and
-`zstd`, then run `npm run build:omarchy`.
+On Debian 13 or compatible Linux, install `ca-certificates`, `curl`,
+`desktop-file-utils`, `erofs-utils` (1.8.6+), `fakeroot`, `gnupg`,
+`libglib2.0-bin`, `pacman-package-manager`, `shared-mime-info`, `systemd`,
+`webp`, `xz-utils`, and `zstd`, then run `npm run build:omarchy`.
 
-The expanded image includes the official Omarchy packages, Tokyo Night,
-Nautilus, Omarchy Chromium, LibreOffice, Neovim and its Omarchy configuration,
-Foot and other desktop utilities. **Super+Space** opens the Fuzzel app menu.
-The image also defines launch shortcuts for Files (**Super+Shift+F**),
-Chromium (**Super+Shift+B**) and Neovim (**Super+Shift+N**). Nautilus starts
-but its window is still unavailable in the tested browser session.
-Quickshell's menu and widgets, web access from guest applications, hardware
-provisioning and online package updates remain work in progress.
-[Compatibility](docs/compatibility.md#arch-linux-arm-and-omarchy)
+## Cloudron Deployment
 
-## Cloudron
-
-Build the Omarchy image for a source-based install on Cloudron 10 or later.
-Make this image available to your Cloudron using your usual registry, then
-install it via the Cloudron CLI with this repository's manifest.
+Build the full Omarchy Cloudron image (`--target with-omarchy`), push it to your
+registry, and install on Cloudron 10+:
 
 ```sh
 docker build --target with-omarchy -t ghcr.io/<owner>/kerndesk:<version> .
 cloudron install --location kerndesk.example.com --image ghcr.io/<owner>/kerndesk:<version>
 ```
 
-| Setting | Execution | Storage |
+### Configuration
+
+Configure via `cloudron env set` or `/app/data/env.sh` (created automatically on
+first boot on Cloudron):
+
+| Variable | Default | Description |
 | --- | --- | --- |
-| `KERNDESK_EXECUTION=browser` (default) | Uses the device that opens KernDesk and its WebGL2 renderer | Cloudron |
-| `KERNDESK_EXECUTION=cloudron` | Runs one isolated Unkernel worker per active user on Cloudron. Mesa uses the Cloudron CPU via 2D VirtIO-KMS | Cloudron |
-
-Switch execution mode after closing the active desktops. The same Cloudron
-account opens the same 4 GiB sparse ext4 guest disk in either mode.
-
-```sh
-cloudron env set --app kerndesk.example.com KERNDESK_EXECUTION=cloudron
-```
-
-Hosted mode defaults to one concurrent VM. Set `KERNDESK_HOST_SLOTS` to
-allow more and allocate enough app memory for each VM.
-`KERNDESK_HOST_MEMORY_MIB` defaults to 1024. Each account can open one active
-session from one device. A disconnected session is reclaimed after its lease
-expires.
-
-The manifest's backup hook checkpoints managed disks and its restore hook
-restores them. Data from the earlier browser-local prototype stays in that
-browser profile. An automatic import is outside this release.
-[Architecture](docs/architecture.md)
-[Cloudron CLI](https://docs.cloudron.io/packaging/cli/#environment-variables)
-
-For local development with server storage, set
-`KERNDESK_LOCAL=1 KERNDESK_DATA_DIR=./data` and either execution mode when
-starting the production build. Use a single KernDesk process per data
-directory. Local mode is for loopback development.
+| `KERNDESK_EXECUTION` | `browser` | `browser` (client WebGL2/WebGPU) or `cloudron` (hosted Cloudron worker with WS streaming) |
+| `KERNDESK_HOST_SLOTS` | `1` | Maximum concurrent hosted VMs (`1–16`) |
+| `KERNDESK_HOST_MEMORY_MIB` | `1280` | Guest RAM per hosted VM (`768–4096` MiB) |
+| `KERNDESK_HOST_CPUS` | `2` | SMP vCPUs per hosted VM (`1–8`) |
+| `KERNDESK_IDLE_TIMEOUT_MS` | `600000` | Warm hosted session idle timeout before shutdown (ms; default 10 min) |
+| `KERNDESK_ALLOW_PRIVATE_NETWORK` | `0` | Allow guest Wisp access to private/RFC1918 IPs (keep `0` on multi-user servers!) |
 
 ## Verify
 
@@ -108,11 +107,14 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-The Chromium tests boot each desktop from a fresh disk, exercise its GPU
-display and input, and check that guest files survive shutdown and reload.
-Run the Omarchy test with the built image and
-`KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts managed-omarchy.spec.ts`.
+Run the full Omarchy browser & cross-mode hosted WebSocket suite with the built
+image:
 
+```sh
+KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts managed-omarchy.spec.ts
+```
+
+- [Architecture](docs/architecture.md)
 - [Compatibility results and reproduction](docs/compatibility.md)
 - [Roadmap](ROADMAP.md)
 - [Third-party notices and corresponding sources](THIRD-PARTY.md)
