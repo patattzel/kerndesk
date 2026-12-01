@@ -102,6 +102,57 @@
       "creationDate": "Tue, 01 Dec 2026 19:12:41 GMT",
       "ts": "Tue, 01 Dec 2026 19:12:41 GMT",
       "publishState": "published"
+    },
+    "0.1.2": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "An Omarchy desktop with Cloudron storage and sign-in",
+        "description": "KernDesk runs a complete web-native Omarchy Linux desktop (Arch Linux ARM +\nHyprland Wayland) with Unkernel and WebAssembly. Administrators can run Omarchy\nin the user's browser (WebGL2/WebGPU) or hosted on Cloudron (WebSocket delta\nstreaming with warm session reconnect), with Cloudron OIDC sign-in, SSRF-safe\nguest internet access, per-account persistent disks, and Cloudron backups.",
+        "changelog": "- **Atomic Staged Cloudron Disk Sync & Strict Lease Fencing:** Replaced unguarded disk-image reads and multi-PUT live writes with lease-scoped `GET /api/desktop/disk-image?lease=…` and atomic disk-backed sync transactions (`/api/desktop/sync/begin` → `PUT /sync/:id` → `/commit` under a single per-owner lock + `datasync()`), ensuring Cloudron `backup()` can never observe a torn `ext4` disk. Browser `CloudOverlaySyncer` captures a single-transaction IndexedDB snapshot (briefly quiesced via `fsfreeze` on live Omarchy checkpoints) and uploads only changed 4 KiB blocks via 64-bit FNV-1a delta hashing (0 bytes uploaded when unchanged).\n- **64×64 Dirty-Tile WebSocket Delta Streaming:** Hosted Cloudron mode (`KERNDESK_EXECUTION=cloudron`) hashes 64×64 framebuffer tiles via zero-copy FNV-1a and streams compact `0x03` delta packets whenever <= 60 % of tiles change (falling back to `0x01` keyframes on resize/large updates), paired with an ordered client decode queue + `requestFullFrame` resync, input-driven frame scheduling (no idle `requestFrame()` spinning), and a bounded sequential control queue.\n- **Hardened SSRF-Safe Wisp Relay & Sliding OIDC Sessions:** Added bidirectional TCP/WebSocket backpressure (`sock.pause()`/`resume()`, batched `PACKET_CONTINUE` with `drain`), connected UDP sockets, IPv4/IPv6 documentation + Teredo + outbound SMTP port 25 blocking, and automatic sliding OIDC session renewal (`< 4h` remaining of the `8h` TTL) on `/api/session` and lease heartbeats.\n- **File Uploads & Unified Omarchy UX:** Added Drag & Drop and top-bar **Upload** support (`POST /api/desktop/upload` + browser exec upload, 25 MiB cap → `~/Downloads/<safeName>`), consolidated duplicate docks into one floating Tokyo Night glass dock, added lazy Terminal PTY connection and `beforeunload` protection for active local browser sessions.\n- **Guest & Packaging Optimizations:** Adaptive `1c UP` worker mode on <= 2-core hosts (avoiding SMP spinlock contention) and `2–4c SMP` on >= 4 cores, opt-in WebGPU (`?vk=1`) and Quickshell (`KERNDESK_ENABLE_QUICKSHELL=1`), pre-built GTK icon caches + background `fc-cache` warming, `tmpfs` APT scratch dirs for Debian profiles, slimmer `with-omarchy` Docker image (without unused `debian.erofs`), cgroup memory limit warning, and Cloudron `memoryLimit` raised to 3 GiB.",
+        "version": "0.1.2",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 3221225472,
+        "persistentDirs": [
+          "/var/lib/kerndesk"
+        ],
+        "backupCommand": "gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js backup",
+        "restoreCommand": "/usr/bin/install -d -o cloudron -g cloudron -m 700 /var/lib/kerndesk && gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js restore",
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/8654495be1cbc54f38566beed3c3c7b4657c2d16/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/8654495be1cbc54f38566beed3c3c7b4657c2d16/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "hyprland",
+          "wasm"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/8654495be1cbc54f38566beed3c3c7b4657c2d16",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "Sign in with your Cloudron account and select **Start desktop** to launch your\npersonal Omarchy desktop. Your persistent 4 GiB disk is stored and backed up on\nCloudron, with SSRF-safe internet access enabled automatically.\n\n- Use **Super+Space** (or the **Apps** button in the top bar) to launch apps,\n  switch among 24 Omarchy themes, change keyboard layout (CH/DE/US/FR/UK), or\n  resize the display dynamically.\n- Select **Shut down** to flush your disk cleanly, or reconnect instantly to a\n  warm hosted session in Cloudron mode.\n- Switch execution mode with `KERNDESK_EXECUTION=browser` or\n  `KERNDESK_EXECUTION=cloudron`.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:7c90e2ca929fe2b702f93af2d26884869d62d6ff38d96c8c8e5d5387b426db96"
+      },
+      "creationDate": "Tue, 01 Dec 2026 21:38:58 GMT",
+      "ts": "Tue, 01 Dec 2026 21:38:58 GMT",
+      "publishState": "published"
     }
   }
 }
