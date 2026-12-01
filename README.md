@@ -76,13 +76,57 @@ On Debian 13 or compatible Linux, install `ca-certificates`, `curl`,
 
 ## Cloudron Deployment
 
-Build the full Omarchy Cloudron image (`--target with-omarchy`), push it to your
-registry, and install on Cloudron 10+:
+### Install as a Cloudron Community App (Cloudron 10+, Recommended)
+
+KernDesk is published as a Cloudron Community App via `CloudronVersions.json`
+and GitHub Container Registry (`ghcr.io/patattzel/kerndesk`).
+
+1. In your Cloudron Dashboard, open **App Store → Add custom app / Community app**.
+2. Enter the version catalog URL:
+
+```text
+https://raw.githubusercontent.com/patattzel/kerndesk/main/CloudronVersions.json
+```
+
+3. Cloudron fetches the latest published version and notifies you automatically
+   when new releases are published.
+
+Or install via the Cloudron CLI:
+
+```sh
+cloudron install --versions-url https://raw.githubusercontent.com/patattzel/kerndesk/main/CloudronVersions.json
+```
+
+### Direct Image Install (Fallback)
+
+```sh
+cloudron install --location kerndesk.example.com --image ghcr.io/patattzel/kerndesk:latest
+```
+
+To build the full Omarchy Cloudron image (`--target with-omarchy`) yourself:
 
 ```sh
 docker build --target with-omarchy -t ghcr.io/<owner>/kerndesk:<version> .
 cloudron install --location kerndesk.example.com --image ghcr.io/<owner>/kerndesk:<version>
 ```
+
+### Publishing a Release
+
+Releases are built and published automatically by
+[`.github/workflows/release.yml`](.github/workflows/release.yml):
+
+1. Bump `"version"` in `package.json` and `CloudronManifest.json`, and add a
+   matching `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md`.
+2. Run `npm run cloudron:verify` locally, commit to `main`, and push the tag
+   `git tag vX.Y.Z && git push origin vX.Y.Z` (or trigger **Release Cloudron
+   Community App** via `workflow_dispatch`).
+3. The workflow validates metadata and tests, builds and smoke-tests the
+   `--target with-omarchy` container, pushes `ghcr.io/patattzel/kerndesk:<version>`
+   and `:latest`, updates `CloudronVersions.json` on `main` with the immutable
+   `sha256` digest, and creates the GitHub Release `vX.Y.Z`.
+4. After the very first package push, ensure `ghcr.io/patattzel/kerndesk` is
+   set to **Public** under GitHub Packages settings so Cloudron servers can pull
+   it without credentials.
 
 ### Configuration
 

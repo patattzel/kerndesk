@@ -11,7 +11,9 @@
     "start": "node dist/server/index.js",
     "typecheck": "tsc -p tsconfig.json",
     "test:browser": "playwright test",
-    "cloudron:versions": "node scripts/cloudron-versions.mjs"
+    "cloudron:versions": "node scripts/cloudron-versions.mjs",
+    "cloudron:verify": "node scripts/cloudron-versions.mjs --verify",
+    "cloudron:changelog": "node scripts/cloudron-versions.mjs --changelog"
   },
   "repository": {
     "type": "git",

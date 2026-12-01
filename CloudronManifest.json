@@ -4,6 +4,7 @@
   "author": "KernDesk Contributors",
   "tagline": "An Omarchy desktop with Cloudron storage and sign-in",
   "description": "file://DESCRIPTION.md",
+  "changelog": "file://CHANGELOG.md",
   "version": "0.1.0",
   "healthCheckPath": "/health",
   "httpPort": 3000,
@@ -14,6 +15,10 @@
   "restoreCommand": "/usr/bin/install -d -o cloudron -g cloudron -m 700 /var/lib/kerndesk && gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js restore",
   "minBoxVersion": "10.0.0",
   "icon": "logo.png",
+  "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/main/logo.png",
+  "mediaLinks": [
+    "https://raw.githubusercontent.com/patattzel/kerndesk/main/logo.png"
+  ],
   "addons": {
     "localstorage": {},
     "oidc": {
@@ -24,6 +29,10 @@
   "tags": ["linux", "desktop", "omarchy", "hyprland", "wasm"],
   "website": "https://github.com/patattzel/kerndesk",
   "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+  "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+  "packageUrl": "https://github.com/patattzel/kerndesk",
+  "packagerName": "patattzel",
+  "packagerUrl": "https://github.com/patattzel",
   "contactEmail": "patattzel@users.noreply.github.com",
   "postInstallMessage": "file://POSTINSTALL.md"
 }

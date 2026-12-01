@@ -82,9 +82,11 @@ socket (`/var/lib/kerndesk/backup.sock`) to flush browser disk handles or
 `/app/data/kerndesk-backup`. The `restoreCommand` validates and swaps disks
 atomically while offline.
 
-To generate a `CloudronVersions.json` community app index once an immutable
-image digest is published:
+To update and verify the `CloudronVersions.json` community app catalog once an
+immutable image digest is published (automated by
+`.github/workflows/release.yml` on `v*.*.*` tags):
 
 ```sh
-npm run --silent cloudron:versions -- "$IMAGE_WITH_DIGEST" "$SOURCE_COMMIT" > CloudronVersions.json
+npm run cloudron:versions -- "$IMAGE_WITH_DIGEST" "$SOURCE_COMMIT" --write CloudronVersions.json
+npm run cloudron:verify
 ```

@@ -21,7 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - if: matrix.profile == 'desktop'
-        run: npm test
+        run: npm test && npm run cloudron:verify
       - run: npm run fetch:distro
       - name: Build the signed Omarchy guest
         if: matrix.profile == 'omarchy'
