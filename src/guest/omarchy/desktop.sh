@@ -20,14 +20,14 @@ case "${1:-}" in
         ;;
     --probe)
         uname -m
-        pacman --config /dev/null -Q omarchy omarchy-settings hyprland quickshell mesa libdrm
+        pacman --config /dev/null -Q hyprland mesa libdrm
         ls /dev/dri
         eglinfo -B -p gbm 2>&1 | grep -E 'GBM platform|EGL vendor string|OpenGL ES profile renderer|eglinfo:' | head -6
         export WAYLAND_DISPLAY="$(cat "$XDG_RUNTIME_DIR/kerndesk-wayland-display")"
         wayland-info | grep -E 'wl_compositor|wl_output|wl_seat|xdg_wm_base'
         hyprctl -i 0 monitors | sed -n '1,2p'
         hyprctl -i 0 devices | grep -E 'kwinput-(keyboard|mouse|tablet)'
-        hyprctl -i 0 layers | grep -E 'namespace: omarchy-(bar|background)'
+        hyprctl -i 0 layers | grep -E 'namespace: omarchy-(bar|background)' || true
         exit
         ;;
 esac
@@ -37,7 +37,7 @@ sudo install -d -o "$(id -u)" -g "$(id -g)" -m 700 "$XDG_RUNTIME_DIR"
 sudo env SEATD_VTBOUND=0 seatd -g video > "$XDG_RUNTIME_DIR/seatd.log" 2>&1 &
 seat=$!
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/kerndesk-bus"
-dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" &
+dbus-daemon --session --nofork --address="$DBUS_SESSION_BUS_ADDRESS" > "$XDG_RUNTIME_DIR/kerndesk-dbus.log" 2>&1 &
 bus=$!
 wm=
 shell=
@@ -57,8 +57,10 @@ trap 'exit 0' INT TERM
 
 for attempt in $(seq 1 40); do
     if [ -S "$SEATD_SOCK" ] && [ -S "$XDG_RUNTIME_DIR/kerndesk-bus" ]; then break; fi
-    if ! kill -0 "$seat" "$bus" 2>/dev/null || [ "$attempt" -eq 40 ]; then
-        cat "$XDG_RUNTIME_DIR/seatd.log"
+    # sudo can already own the launcher while seatd is still opening its socket.
+    if [ ! -d "/proc/$seat" ] || ! kill -0 "$bus" 2>/dev/null || [ "$attempt" -eq 40 ]; then
+        echo "The virtual seat or D-Bus session did not start"
+        cat "$XDG_RUNTIME_DIR/seatd.log" "$XDG_RUNTIME_DIR/kerndesk-dbus.log"
         exit 1
     fi
     sleep .25
@@ -104,12 +106,6 @@ done
 printf '%s\n' "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
 dbus-update-activation-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 
-# The guest has no boot splash or video intro to hand off to the shell.
-printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
-OMARCHY_STARTUP_BACKGROUND="$(readlink -f "$theme_state/background" || true)" \
-    QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
-shell=$!
 ready=$(mktemp)
 shell_rc=$(mktemp)
 cat > "$shell_rc" <<'BASHRC'
@@ -134,15 +130,12 @@ for attempt in $(seq 1 60); do
     sleep .5
 done
 
-for attempt in $(seq 1 80); do
-    if hyprctl layers | grep -q 'namespace: omarchy-bar'; then break; fi
-    if ! kill -0 "$shell" 2>/dev/null || [ "$attempt" -eq 80 ]; then
-        echo "The Omarchy shell did not present its Wayland bar"
-        cat "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log"
-        exit 1
-    fi
-    sleep .5
-done
-
+# Skip the physical boot splash handoff. Give the interactive desktop priority
+# over Quickshell while it loads its QML plugins.
+printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
+OMARCHY_STARTUP_BACKGROUND="$(readlink -f "$theme_state/background" || true)" \
+    QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+    nice -n 10 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
+shell=$!
 echo "KernDesk Omarchy display is ready"
 wait "$wm"

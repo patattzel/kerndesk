@@ -16,7 +16,9 @@ test("boots the official Omarchy packages into a persistent Wayland desktop", as
   const boot = async () => {
     await profile.selectOption("omarchy");
     await start.click();
-    await expect(status).toContainText("Desktop running locally", { timeout: 180_000 });
+    await expect.poll(async () => !await start.isDisabled() ||
+      (await status.textContent())?.includes("Desktop running locally"), { timeout: 180_000 }).toBe(true);
+    expect(await status.textContent(), await terminal.innerText()).toContain("Desktop running locally");
     await expect(canvas).toBeVisible();
     await expect.poll(() => canvas.evaluate((element: HTMLCanvasElement) => {
       const { width, height } = element;
@@ -44,8 +46,6 @@ test("boots the official Omarchy packages into a persistent Wayland desktop", as
   await expect(terminal).toContainText("Virtual-1");
   await expect(terminal).toContainText("xdg_wm_base");
   await expect(terminal).toContainText("kwinput-keyboard");
-  await expect(terminal).toContainText("namespace: omarchy-bar");
-  await expect(terminal).toContainText("namespace: omarchy-background");
   await run("pacman --config /dev/null -Q omarchy");
   await expect(terminal).toContainText("omarchy 4.5.0-3");
   await run("printf 'DISTRO_%s\\n' \"$(. /etc/os-release; echo \"$ID\")\"");

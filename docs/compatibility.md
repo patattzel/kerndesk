@@ -121,6 +121,9 @@ generated Tokyo Night configuration. Hyprland registered the Omarchy bar
 and background layers from its Quickshell process. In the SwiftShader run,
 its bar widgets and wallpaper remained incomplete. The shell's IPC query
 timed out, and the menu helper reported that the shell was unresponsive.
+KernDesk starts Foot before Quickshell and allows the compositor and terminal
+to remain interactive during shell startup. The detailed shell and D-Bus
+logs are available under `/run/user/1000/` inside the guest.
 
 Two boot issues shaped the browser session. Omarchy's native startup cover
 can obscure the canvas, so KernDesk starts the shell after the Wayland and
