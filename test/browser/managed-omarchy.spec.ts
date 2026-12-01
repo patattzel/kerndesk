@@ -8,7 +8,7 @@ import { createApp } from "../../src/server/app.js";
 import { legacyImage, managedImage } from "../../src/server/desktop-runtime.js";
 import { ManagedDisks, type ExecutionMode } from "../../src/server/managed-disks.js";
 
-test("switches Omarchy from browser execution to hosted execution with the same Cloudron disk", async ({ browser }) => {
+test("switches Omarchy from browser execution to hosted execution with the same Cloudron disk", async ({ browser }, info) => {
   const webRoot = resolve("dist/web");
   const preferredImage = join(webRoot, "distros", managedImage);
   const prebuilt = await access(preferredImage).then(() => true, () => false);
@@ -61,16 +61,30 @@ test("switches Omarchy from browser execution to hosted execution with the same 
         lease.hosted!.vm!.exec("cat", ["/home/user/cross-mode-proof"], { signal: AbortSignal.timeout(15_000) }));
       expect(read.stdout.trim()).toBe(marker);
 
-      await page.locator("canvas").click({ position: { x: 500, y: 320 } });
+      await expect.poll(async () => (await disks.withLease("local", token, async lease =>
+        lease.hosted!.vm!.exec("env", ["XDG_RUNTIME_DIR=/run/user/1000", "hyprctl", "-i", "0", "activewindow"], {
+          signal: AbortSignal.timeout(15_000),
+        }))).stdout).toContain("class: kerndesk-terminal");
+      await page.locator("canvas").focus();
+      async function keyEvent(code: string, down: boolean) {
+        const delivered = page.waitForResponse(response => response.url().endsWith("/api/desktop/input"), { timeout: 5000 });
+        if (down) await page.keyboard.down(code);
+        else await page.keyboard.up(code);
+        expect((await delivered).status()).toBe(204);
+      }
       for (const key of [..."touch hostedkeyboard", "Enter"]) {
         const code = key === " " ? "Space" : key;
-        await page.keyboard.down(code);
-        await page.waitForTimeout(40);
-        await page.keyboard.up(code);
-        await page.waitForTimeout(100);
+        await keyEvent(code, true);
+        await page.waitForTimeout(90);
+        await keyEvent(code, false);
+        await page.waitForTimeout(150);
       }
-      await expect.poll(async () => (await disks.withLease("local", token, async lease =>
-        lease.hosted!.vm!.exec("test", ["-f", "/home/user/hostedkeyboard"], { signal: AbortSignal.timeout(15_000) }))).exitCode).toBe(0);
+      try {
+        await expect.poll(async () => (await disks.withLease("local", token, async lease =>
+          lease.hosted!.vm!.exec("test", ["-f", "/home/user/hostedkeyboard"], { signal: AbortSignal.timeout(15_000) }))).exitCode).toBe(0);
+      } finally {
+        await page.screenshot({ path: info.outputPath("omarchy-hosted.png") });
+      }
       await disks.backup(join(root, "backup"));
       await access(join(root, "backup", "local", "omarchy.ext4"));
     });

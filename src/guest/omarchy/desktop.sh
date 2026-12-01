@@ -163,12 +163,14 @@ for attempt in $(seq 1 60); do
     sleep .5
 done
 
-# Skip the physical boot splash handoff. Give the interactive desktop priority
-# over Quickshell while it loads its QML plugins.
-printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
-OMARCHY_STARTUP_BACKGROUND="$background" \
-    QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-    nice -n 10 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
-shell=$!
+# Quickshell's experimental browser path competes with input on llvmpipe.
+if [ "${KERNDESK_HOSTED:-}" != 1 ]; then
+    # Skip the physical boot splash handoff and give the desktop priority.
+    printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
+    OMARCHY_STARTUP_BACKGROUND="$background" \
+        QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+        nice -n 10 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
+    shell=$!
+fi
 echo "KernDesk Omarchy display is ready"
 wait "$wm"

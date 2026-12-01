@@ -36,7 +36,8 @@ init starts udev, seatd and D-Bus without physical hardware provisioning.
 Hyprland loads Omarchy's configuration. Swaybg presents the default Tokyo
 Night wallpaper or a selected PNG or JPEG, Fuzzel lists installed desktop
 apps, and Foot provides the terminal.
-Quickshell starts separately as an experimental client.
+Quickshell starts as an experimental client in browser mode. Hosted sessions
+use Swaybg and Fuzzel while software compositing is in use.
 
 ## Kernbox reuse
 
