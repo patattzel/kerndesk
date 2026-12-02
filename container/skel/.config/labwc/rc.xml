@@ -25,7 +25,9 @@
     <raiseOnFocus>yes</raiseOnFocus>
   </focus>
 
-  <windowSwitcher show="yes" preview="yes" outlines="yes" />
+  <windowSwitcher>
+    <osd show="yes" preview="yes" outlines="yes" />
+  </windowSwitcher>
 
   <keyboard>
     <default />

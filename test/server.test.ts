@@ -236,7 +236,21 @@ test("multi-user OIDC gateway enforces strict per-user HTTP & WebSocket isolatio
     });
     assert.equal(csrfRes.status, 403);
 
-    // 3. Alice and Bob each reach ONLY their own upstream Unix socket, and cookies are stripped.
+    // 3. Alice gets 302 on /desktop -> /desktop/ and 200 HTML on /desktop/, and each user reaches ONLY their own upstream Unix socket.
+    const bareDesktop = await fetch(`${baseUrl}/desktop`, {
+      headers: { Cookie: aliceCookie },
+      redirect: "manual",
+    });
+    assert.equal(bareDesktop.status, 302);
+    assert.equal(bareDesktop.headers.get("location"), "/desktop/");
+
+    const aliceDesktop = await fetch(`${baseUrl}/desktop/`, {
+      headers: { Cookie: aliceCookie },
+      redirect: "manual",
+    });
+    assert.equal(aliceDesktop.status, 200);
+    assert.match(await aliceDesktop.text(), /Selkies Client/);
+
     const aliceApi = await fetch(`${baseUrl}/desktop/api/status`, {
       headers: { Cookie: aliceCookie },
     });

@@ -299,9 +299,13 @@ export function createApp(options: AppOptions = {}): CreatedApp {
     }
   });
 
-  // Redirect bare /desktop to /desktop/ so Selkies relative ./api URLs resolve properly.
-  app.get("/desktop", (_req, res) => {
-    res.redirect(302, "/desktop/");
+  // Redirect bare /desktop (no trailing slash) to /desktop/ so Selkies relative ./api URLs resolve properly.
+  app.use((req, res, next) => {
+    if (req.path === "/desktop" && (req.method === "GET" || req.method === "HEAD")) {
+      res.redirect(302, "/desktop/");
+      return;
+    }
+    next();
   });
 
   // Authenticated reverse proxy for Selkies HTTP API (/desktop/api and /desktop/api/*)
