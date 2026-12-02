@@ -300,6 +300,54 @@
       "creationDate": "Wed, 02 Dec 2026 13:10:29 GMT",
       "ts": "Wed, 02 Dec 2026 13:10:29 GMT",
       "publishState": "published"
+    },
+    "0.2.2": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- **Floating Omarchy 4.6 Bottom Dock & Clean Top Bar:** Replaced the crowded top window bar (which overlapped once several windows were open) with a clean minimal Omarchy 4.6 top bar (`◉ Omarchy`, centered clock, CPU/RAM/Volume) plus a **floating rounded Omarchy bottom glass dock** featuring pinned Omarchy 4.6 apps (`Apps`, `Foot`, `Folio`, `Chromium`, `Omawrite`, `Omaview`, `btop`) and an icon-only open-windows strip (`wlr/taskbar` with live theme colors).\n- **Fix App Launcher (`fuzzel`) & Omarchy App Execution Without systemd:** Added container-safe `/usr/local/bin/uwsm-app` and `/usr/local/bin/uwsm` shims so Omarchy 4.6 `.desktop` entries and launcher scripts no longer fail with `Failed to connect to user scope bus via local transport`, and configured `terminal=foot -e` in `fuzzel.ini`.\n- **Fix Foot 1.25+ Config & Chromium CPU GPU Warnings:** Updated `foot/theme.ini` and `kerndesk-apply-theme.sh` from `[colors]` to `[colors-dark]` (verified via `foot --check-config` in CI), added `--disable-gpu --disable-gpu-compositing` to the Chromium wrapper on CPU-only hosts, and added automatic config migration (`KERNDESK_SKEL_VERSION=2`) so existing Cloudron users receive all UI/config fixes automatically without touching personal files.",
+        "version": "0.2.2",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/2d874fe38f3e8d49d551fa7e329dd94b40adf53c/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/2d874fe38f3e8d49d551fa7e329dd94b40adf53c/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/2d874fe38f3e8d49d551fa7e329dd94b40adf53c",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Use the top bar to switch between all 24+ Omarchy 4.6 themes live, switch between **Studio (`labwc`, 60 FPS CPU-friendly)** and **Hyprland**, toggle Fullscreen + Keyboard Lock, or stop your session to free RAM.\n4. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:32e232675e15332d0d36e520b99bdc50be4dcf30e951079c82fb79ab1c3e4ed0"
+      },
+      "creationDate": "Wed, 02 Dec 2026 13:45:10 GMT",
+      "ts": "Wed, 02 Dec 2026 13:45:10 GMT",
+      "publishState": "published"
     }
   }
 }
