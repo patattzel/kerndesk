@@ -2,6 +2,11 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.1.4] - 2026-12-02
+
+- **Pure Client-Side Unkernel Architecture (Removed `KERNDESK_EXECUTION=cloudron`):** Removed the server-side ARM64-in-WASM / CPU `llvmpipe` hosted VM engine, WebSocket display streamer (`/ws/desktop/display`), legacy unatomic `/api/desktop/disk` routes, and warm-reconnect UI (~1,750 lines removed). Every Omarchy session now runs directly on the user's device via hardware-accelerated WebGL2 while Cloudron stays a fast, multi-user backend for OIDC SSO, lease-fenced `HttpDisk` storage, atomic staged delta sync, Cloudron backups, and the SSRF-safe Wisp relay.
+- **Lower Cloudron Memory Footprint:** Reduced `CloudronManifest.json` `memoryLimit` from 3 GiB down to **1 GiB** since no guest VMs ever run inside the Cloudron container.
+
 ## [0.1.3] - 2026-12-02
 
 - **Fix Hyprland 0.56 Startup Config Error Banner:** Removed the deprecated `misc.vfr` key from `/usr/local/share/kerndesk/omarchy.lua` and `kerndesk-session.lua`, eliminating the red `unknown config key 'misc.vfr'` error banner at the top of the Omarchy desktop.

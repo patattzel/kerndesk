@@ -4,10 +4,9 @@ import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { createAuth, type AuthConfig } from "./auth.js";
 import { desktopRoutes } from "./desktop-routes.js";
-import { legacyImage, managedImage } from "./desktop-runtime.js";
 import { attachDesktopWebSockets } from "./desktop-ws.js";
 import { isolationHeaders } from "./headers.js";
-import { DesktopError, type ManagedDisks } from "./managed-disks.js";
+import { DesktopError, legacyImage, managedImage, type ManagedDisks } from "./managed-disks.js";
 import { mirror } from "./mirror.js";
 import type { SafeWispServer } from "./safe-wisp.js";
 
@@ -43,7 +42,7 @@ export function createApp({
     const hasManaged = await access(join(webRoot, "distros", managedImage)).then(() => true, () => false);
     const hasLegacy = !hasManaged && (await access(join(webRoot, "distros", legacyImage)).then(() => true, () => false));
     res.set("Cache-Control", "no-store").json({
-      mode: disks?.options.mode ?? "browser",
+      mode: "browser",
       storage: disks ? "server" : "local",
       wisp: Boolean(wisp?.started),
       omarchyAvailable: hasManaged || hasLegacy,
@@ -73,7 +72,7 @@ export function createApp({
   };
   app.use(handleError);
 
-  // Automatically attach WebSocket display/input/Wisp handlers on listen() with zero-latency TCP_NODELAY.
+  // Attach authenticated Wisp WebSocket handler on listen() with TCP_NODELAY.
   const originalListen = app.listen.bind(app);
   app.listen = ((...args: Parameters<typeof app.listen>) => {
     const server = originalListen(...args);
@@ -81,7 +80,6 @@ export function createApp({
     const closeWs = attachDesktopWebSockets(server, {
       readSession: auth.readSession,
       origin: config?.origin.origin,
-      disks,
       wisp,
     });
     server.once("close", closeWs);

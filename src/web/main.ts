@@ -1,9 +1,7 @@
 import type { AudioOut, KernelHandle } from "unkernel/web";
 import {
-  attachHostedDisplay,
   CloudOverlaySyncer,
   DesktopConnection,
-  type HostedDisplayHandle,
   type OmarchyAppAction,
   type Runtime,
 } from "./cloud-desktop.js";
@@ -34,8 +32,6 @@ const element = <T extends HTMLElement>(id: string) => document.getElementById(i
 const profileSelect = element<HTMLSelectElement>("desktop-profile");
 const startBtn = element<HTMLButtonElement>("start");
 const splashStartBtn = element<HTMLButtonElement>("splash-start");
-const reconnectBtn = element<HTMLButtonElement>("reconnect");
-const warmReconnectBtn = element<HTMLButtonElement>("warm-reconnect-btn");
 const stopBtn = element<HTMLButtonElement>("stop");
 const probeBtn = element<HTMLButtonElement>("probe");
 const toggleBtn = element<HTMLButtonElement>("terminal-toggle");
@@ -72,8 +68,6 @@ const spCloseBtn = element<HTMLButtonElement>("sp-close");
 const superAliasSelect = element<HTMLSelectElement>("super-alias-select");
 const spFullscreenBtn = element<HTMLButtonElement>("sp-fullscreen-btn");
 const spLockHint = element("sp-lock-hint");
-const warmBanner = element("warm-banner");
-const warmBannerMeta = element("warm-banner-meta");
 const bootProgress = element("boot-progress");
 const bootBarFill = element("boot-bar-fill");
 const bootStepLabel = element("boot-step-label");
@@ -92,9 +86,7 @@ const terminal = createTerminal(element("terminal"));
 let vm: KernelHandle | undefined;
 let terminalConnectedVm: KernelHandle | undefined;
 let audioOut: AudioOut | undefined;
-let hostedHandle: HostedDisplayHandle | undefined;
 let runtime: Runtime = { mode: "browser", storage: "local" };
-let stopHosted: (() => Promise<void>) | undefined;
 let activeCloudConnection: DesktopConnection | undefined;
 let activeCloudOverlayStore: string | undefined;
 let activeOverlaySyncer: CloudOverlaySyncer | undefined;
@@ -264,9 +256,7 @@ async function triggerDesktopChord(chordName: string) {
   const codes = SHORTCUT_CHORDS[chordName];
   if (!codes) return;
   canvas.focus();
-  if (hostedHandle) {
-    await hostedHandle.sendChord(codes);
-  } else if (vm?.evdev) {
+  if (vm?.evdev) {
     await sendKeyChord(vm.evdev, codes);
   }
 }
@@ -337,7 +327,8 @@ function sanitizeFilename(name: string): string {
 
 async function uploadFilesToDesktop(files: FileList | File[]) {
   const list = Array.from(files);
-  if (!list.length || (!vm && !activeCloudConnection)) return;
+  const current = vm;
+  if (!list.length || !current) return;
   for (const file of list) {
     if (file.size > MAX_UPLOAD_BYTES) {
       toast(`${file.name} exceeds the 25 MiB upload limit`, "error");
@@ -346,16 +337,12 @@ async function uploadFilesToDesktop(files: FileList | File[]) {
     const safeName = sanitizeFilename(file.name);
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (hostedHandle && activeCloudConnection) {
-        await activeCloudConnection.uploadFile(safeName, bytes);
-      } else if (vm) {
-        const res = await vm.exec(
-          "sh",
-          ["-c", 'mkdir -p "$HOME/Downloads" && cat > "$HOME/Downloads/$1"', "kerndesk-upload", safeName],
-          { input: bytes, signal: AbortSignal.timeout(30_000) }
-        );
-        if (res.exitCode !== 0) throw new Error(res.stderr.trim() || "Upload failed");
-      }
+      const res = await current.exec(
+        "sh",
+        ["-c", 'mkdir -p "$HOME/Downloads" && cat > "$HOME/Downloads/$1"', "kerndesk-upload", safeName],
+        { input: bytes, signal: AbortSignal.timeout(30_000) }
+      );
+      if (res.exitCode !== 0) throw new Error(res.stderr.trim() || "Upload failed");
       toast(`Uploaded ${safeName} → ~/Downloads`, "success");
     } catch (error) {
       toast(`Upload failed (${safeName}): ${error instanceof Error ? error.message : String(error)}`, "error");
@@ -461,11 +448,6 @@ const LOCAL_APP_CMDS: Record<OmarchyAppAction, string> = {
 };
 
 async function launchOmarchyApp(app: OmarchyAppAction) {
-  if (hostedHandle) {
-    hostedHandle.launchApp(app);
-    canvas.focus();
-    return;
-  }
   const current = vm;
   if (!current) return;
   canvas.focus();
@@ -487,11 +469,6 @@ async function launchOmarchyApp(app: OmarchyAppAction) {
 
 async function sendClipboardToDesktop(text: string, paste: boolean) {
   if (!text) return;
-  if (hostedHandle) {
-    hostedHandle.sendClipboard(text, paste);
-    canvas.focus();
-    return;
-  }
   const current = vm;
   if (!current) return;
   const profile = selectedProfile();
@@ -527,11 +504,6 @@ async function sendClipboardToDesktop(text: string, paste: boolean) {
 }
 
 async function copyDesktopClipboard() {
-  if (hostedHandle) {
-    hostedHandle.requestClipboard();
-    canvas.focus();
-    return;
-  }
   const current = vm;
   if (!current) return;
   const profile = selectedProfile();
@@ -581,12 +553,6 @@ function parseSelectedResolution(): { width: number; height: number } {
 
 function applyResolution() {
   const { width, height } = parseSelectedResolution();
-  if (hostedHandle) {
-    hostedHandle.resize(width, height);
-    toast(`Display → ${width}×${height}`, "info");
-    canvas.focus();
-    return;
-  }
   if (vm) {
     vm.updateDisplaySize({ width, height });
     toast(`Display → ${width}×${height}`, "info");
@@ -785,110 +751,9 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
   }
 }
 
-async function runHostedDesktop(connection: DesktopConnection) {
-  setState("booting");
-  activeCloudConnection = connection;
-  startBootTimer();
-  setBootStep(
-    connection.reconnected ? "desktop" : "wayland",
-    connection.reconnected ? "Reconnecting to warm Cloudron desktop…" : "Starting Omarchy on Cloudron…",
-    connection.reconnected ? 90 : 55
-  );
-  statusEl.textContent = connection.reconnected ? "Reconnecting to Omarchy on Cloudron…" : "Starting Omarchy on Cloudron…";
-  stopBtn.disabled = false;
-  let timer = 0;
-  let handle: HostedDisplayHandle | undefined;
-  let revealed = false;
-
-  try {
-    await new Promise<void>((resolve, reject) => {
-      timer = window.setTimeout(() => reject(new Error("The Cloudron desktop did not present a frame.")), 180_000);
-      handle = attachHostedDisplay(connection, canvas, {
-        onFrame: () => {
-          if (shuttingDown || revealed) return;
-          revealed = true;
-          clearTimeout(timer);
-          stopBootTimer();
-          bootProgress.hidden = true;
-          canvas.hidden = false;
-          stageIdle.hidden = true;
-          displayMessage.hidden = true;
-          setState("running");
-          fitCanvasCss();
-          statusEl.textContent = "Desktop running on Cloudron · Cloudron storage";
-          setRunningControls(true, true, false);
-          if (currentLayout !== "us") handle?.setLayout(currentLayout);
-          handle?.listThemes();
-          canvas.focus();
-        },
-        onMetrics: ({ fps, width, height, transport }) => {
-          hudRes.textContent = `${width}×${height}`;
-          hudFps.textContent = fps > 0 ? `${fps} fps` : "idle";
-          hudTransport.textContent = transport === "ws" ? "Cloudron WS" : "Cloudron HTTP";
-          fitCanvasCss();
-        },
-        onThemes: ({ current, themes }) => {
-          if (themes.length) populateThemeSelect(current, themes);
-        },
-        onClipboardData: text => {
-          void writeToBrowserClipboard(text);
-        },
-        onNotice: (msg, kind) => toast(msg, kind),
-        onError: error => {
-          if (!shuttingDown) reject(error);
-        },
-        getSuperAlias: () => superAlias,
-        getStickySuper: () => stickySuper,
-        onStickySuperConsumed: () => setStickySuper(false),
-      });
-      hostedHandle = handle;
-
-      stopHosted = async () => {
-        shuttingDown = true;
-        stopBtn.disabled = true;
-        handle?.detach();
-        statusEl.textContent = "Shutting down and saving the Cloudron disk…";
-        try {
-          statusEl.textContent = (await connection.close())
-            ? "Desktop shut down."
-            : "Cloudron stopped the guest before a clean shutdown.";
-          setState("idle");
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      };
-    });
-  } finally {
-    stopBootTimer();
-    clearTimeout(timer);
-    handle?.detach();
-    hostedHandle = undefined;
-    stopHosted = undefined;
-    activeCloudConnection = undefined;
-  }
-}
-
-async function refreshWarmStatus() {
-  if (runtime.storage !== "server" || runtime.mode !== "cloudron" || active) {
-    warmBanner.hidden = true;
-    reconnectBtn.hidden = true;
-    return;
-  }
-  const st = await DesktopConnection.status().catch(() => null);
-  const canReconnect = Boolean(st?.canReconnect);
-  warmBanner.hidden = !canReconnect;
-  reconnectBtn.hidden = !canReconnect;
-  if (canReconnect && st?.bootMs) {
-    warmBannerMeta.textContent = `Live on Cloudron (booted in ${(st.bootMs / 1000).toFixed(1)}s) — reconnect instantly.`;
-  }
-}
-
-async function run(user: Session, profile: DesktopProfile, reconnect = false) {
+async function run(user: Session, profile: DesktopProfile) {
   if (active) return;
   active = true;
-  warmBanner.hidden = true;
-  reconnectBtn.hidden = true;
   profileSelect.disabled = true;
   startBtn.disabled = true;
   splashStartBtn.disabled = true;
@@ -897,11 +762,9 @@ async function run(user: Session, profile: DesktopProfile, reconnect = false) {
   let connection: DesktopConnection | undefined;
   try {
     if (runtime.storage === "server") {
-      statusEl.textContent = reconnect ? "Reconnecting to your Cloudron desktop…" : "Opening your Cloudron disk…";
-      const { width, height } = parseSelectedResolution();
-      connection = await DesktopConnection.open({ reconnect, width, height });
-      if (runtime.mode === "cloudron") await runHostedDesktop(connection);
-      else await runBrowserDesktop(user, profile, connection);
+      statusEl.textContent = "Opening your Cloudron disk…";
+      connection = await DesktopConnection.open();
+      await runBrowserDesktop(user, profile, connection);
     } else {
       void navigator.storage?.persist().catch(() => {});
       if (!navigator.locks) throw new Error("This browser cannot lock the desktop disk.");
@@ -913,10 +776,8 @@ async function run(user: Session, profile: DesktopProfile, reconnect = false) {
   } catch (error) {
     report(error);
   } finally {
-    if (connection && runtime.mode === "browser") await connection.close().catch(report);
-    else if (connection && shuttingDown) await connection.close().catch(() => {});
+    if (connection) await connection.close().catch(report);
     vm = undefined;
-    hostedHandle = undefined;
     active = false;
     shuttingDown = false;
     bootProgress.hidden = true;
@@ -932,7 +793,6 @@ async function run(user: Session, profile: DesktopProfile, reconnect = false) {
     canvas.style.height = "";
     stageIdle.hidden = false;
     displayMessage.hidden = false;
-    void refreshWarmStatus();
   }
 }
 
@@ -970,13 +830,11 @@ function updateProfileLabel() {
   displayMessage.textContent = `${profile.distribution} · ${profile.name}`;
   splashStartBtn.textContent = profile.id === "arch-omarchy" ? "Launch Omarchy" : `Launch ${profile.name}`;
   modePill.textContent =
-    runtime.mode === "cloudron"
-      ? "Cloudron Hosted"
-      : runtime.storage === "server"
-        ? "Browser · Cloudron Disk"
-        : profile.id === "arch-omarchy"
-          ? "Omarchy Local"
-          : "Local Dev";
+    runtime.storage === "server"
+      ? "Browser · Cloudron Disk"
+      : profile.id === "arch-omarchy"
+        ? "Omarchy Local"
+        : "Local Dev";
 }
 
 // Event wiring
@@ -985,7 +843,7 @@ profileSelect.onchange = () => {
   statusEl.textContent = "Ready to start.";
 };
 toggleBtn.onclick = () => showTerminal(Boolean(panel.hidden));
-stopBtn.onclick = () => void (stopHosted ? stopHosted() : shutdown(selectedProfile())).catch(report);
+stopBtn.onclick = () => void shutdown(selectedProfile()).catch(report);
 probeBtn.onclick = () =>
   void checkGraphics(selectedProfile()).catch(error => {
     if (!shuttingDown && vm) {
@@ -1136,17 +994,14 @@ kbdSelect.onchange = () => {
   } catch {
     // ignore
   }
-  if (hostedHandle) hostedHandle.setLayout(val);
-  else if (vm) void applyLocalKeyboardLayout(vm, selectedProfile(), val, true);
+  if (vm) void applyLocalKeyboardLayout(vm, selectedProfile(), val, true);
   canvas.focus();
 };
 
 themeSelect.onchange = () => {
   const theme = themeSelect.value;
   if (!THEME_NAME_RE.test(theme)) return;
-  if (hostedHandle) {
-    hostedHandle.setTheme(theme);
-  } else if (vm) {
+  if (vm) {
     void waylandExecLocal(vm, `kerndesk-set-theme "${theme}"`, undefined, 25_000)
       .then(res => toast(res.exitCode === 0 ? `Theme → ${theme}` : `Theme switch failed`, res.exitCode === 0 ? "success" : "error"))
       .catch(() => {});
@@ -1187,7 +1042,6 @@ copyBtn.onclick = () => void copyDesktopClipboard();
 
 releaseBtn.onclick = () => {
   setStickySuper(false);
-  hostedHandle?.releaseAll();
   vm?.evdev?.releaseAll();
   toast("Released modifier keys", "info");
   canvas.focus();
@@ -1266,10 +1120,6 @@ void fetchSession()
     if (!settings.ok) throw new Error("KernDesk could not load its runtime configuration.");
     runtime = await settings.json();
     if (runtime.storage === "server") profileSelect.value = "omarchy";
-    if (runtime.mode === "cloudron") {
-      probeBtn.hidden = true;
-      toggleBtn.hidden = true;
-    }
     element("profile").textContent = user.name;
     const logout = element<HTMLFormElement>("sign-out");
     logout.hidden = !user.sso;
@@ -1279,7 +1129,7 @@ void fetchSession()
       statusEl.textContent = "Shut down the desktop before signing out.";
     };
     updateProfileLabel();
-    if (runtime.mode === "browser" && !browserHasJspi()) {
+    if (!browserHasJspi()) {
       statusEl.textContent = jspiHelpMessage();
       setState("error");
     } else {
@@ -1290,17 +1140,10 @@ void fetchSession()
     splashStartBtn.disabled = false;
     splashStartBtn.textContent = selectedProfile().id === "arch-omarchy" ? "Launch Omarchy" : "Launch Desktop";
     startBtn.onclick = () => {
-      if (currentUser) void run(currentUser, selectedProfile(), false);
+      if (currentUser) void run(currentUser, selectedProfile());
     };
     splashStartBtn.onclick = () => {
-      if (currentUser) void run(currentUser, selectedProfile(), false);
+      if (currentUser) void run(currentUser, selectedProfile());
     };
-    reconnectBtn.onclick = () => {
-      if (currentUser) void run(currentUser, selectedProfile(), true);
-    };
-    warmReconnectBtn.onclick = () => {
-      if (currentUser) void run(currentUser, selectedProfile(), true);
-    };
-    await refreshWarmStatus();
   })
   .catch(report);

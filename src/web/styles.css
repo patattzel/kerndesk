@@ -478,36 +478,6 @@ body[data-state="running"] .stage {
   box-shadow: none;
 }
 
-/* Warm Reconnect Banner */
-.warm-banner {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: rgba(158, 206, 106, 0.08);
-  border: 1px solid rgba(158, 206, 106, 0.3);
-  text-align: left;
-}
-
-.warm-banner-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.warm-banner-text strong {
-  color: var(--green);
-  font-size: 12.5px;
-}
-
-.warm-banner-text span {
-  color: var(--ink-muted);
-  font-size: 11.5px;
-}
-
 /* Boot Progress Stepper */
 .boot-progress {
   width: 100%;

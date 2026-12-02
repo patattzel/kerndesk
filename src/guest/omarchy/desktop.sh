@@ -95,20 +95,9 @@ if [ ! -e "$theme_state/theme.name" ]; then
 fi
 
 config="$XDG_RUNTIME_DIR/kerndesk-session.lua"
-if [ "${KERNDESK_HOSTED:-}" = 1 ]; then
-    # Software compositing can delay a key release long enough to trigger
-    # unwanted repeat in Wayland clients.
-    cat > "$config" <<'LUA'
-dofile("/usr/local/share/kerndesk/omarchy.lua")
-hl.config({
-  input = { repeat_rate = 0 },
-})
-LUA
-else
-    cat > "$config" <<'LUA'
+cat > "$config" <<'LUA'
 dofile("/usr/local/share/kerndesk/omarchy.lua")
 LUA
-fi
 
 # Wait for both Wayland and Hyprland's control socket with tight 100ms polling.
 start-hyprland -- --config "$config" > "$XDG_RUNTIME_DIR/kerndesk-hyprland.log" 2>&1 &
@@ -188,19 +177,7 @@ for attempt in $(seq 1 350); do
     sleep .15
 done
 
-# In hosted software-rendering mode, wait for Foot to map and for Hyprland's post-map
-# Xwayland/llvmpipe initialization stall to clear so keyboard input works immediately.
-if [ "${KERNDESK_HOSTED:-}" = 1 ]; then
-    for attempt in $(seq 1 80); do
-        if hyprctl -i 0 activewindow 2>/dev/null | grep -q 'kerndesk-terminal'; then
-            sleep 1
-            if hyprctl -i 0 activewindow 2>/dev/null | grep -q 'kerndesk-terminal'; then
-                break
-            fi
-        fi
-        sleep .5
-    done
-elif [ "${KERNDESK_ENABLE_QUICKSHELL:-1}" = 1 ]; then
+if [ "${KERNDESK_ENABLE_QUICKSHELL:-1}" = 1 ]; then
     # Start the Omarchy Quickshell top bar asynchronously after Foot is interactive
     # (can be disabled via KERNDESK_ENABLE_QUICKSHELL=0 on low-end software GPUs).
     printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"

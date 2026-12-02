@@ -207,10 +207,17 @@ with ANGLE SwiftShader on a 2-core / 7.8 GiB RAM Linux runner:
     the same build completed without quota errors.
   - `test/browser/omarchy.spec.ts` and `test/browser/managed-omarchy.spec.ts`
     were not re-run in this pass because the optional ~1.7 GiB
-    `omarchy-4.5.0-3-desktop.erofs` image was not built locally; the hosted
-    dirty-tile decoder, atomic `CloudOverlaySyncer`, and Quickshell opt-in gate
-    remain to be exercised against a freshly built Omarchy image and a live
-    Cloudron instance.
+    `omarchy-4.5.0-3-desktop.erofs` image was not built locally.
+- **v0.1.3 / v0.1.4 follow-up (2026-12-02)**:
+  Removed the deprecated `misc.vfr` Hyprland 0.56 Lua key (eliminating the red
+  startup config error banner), restored the Omarchy Quickshell top bar by
+  default, added `Alt+F4` / `Super+Q` / one-click dock `✕ Close` window
+  closing and full-stage proportional canvas scaling, and removed the
+  server-side `KERNDESK_EXECUTION=cloudron` VM mode entirely (lowering Cloudron
+  `memoryLimit` to 1 GiB). All 12 Node integration & catalog tests (`npm test`),
+  `npm run typecheck`, `npm run build`, and `cloudron-versions.mjs --verify`
+  passed on Node `24.23.0`. Full Omarchy EROFS browser runs and live Cloudron
+  validation remain pending on the built `0.1.4` container image.
 
 ```sh
 docker build --target omarchy-image --output type=local,dest=public/distros .

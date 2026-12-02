@@ -9,8 +9,6 @@ import { WebSocket } from "ws";
 import { SignJWT } from "jose";
 import { createApp } from "../src/server/app.js";
 import { cloudronConfig } from "../src/server/auth.js";
-import { sanitizeUploadFilename } from "../src/server/desktop-runtime.js";
-import { hashTileU32, packDirtyTiles } from "../src/server/desktop-ws.js";
 import { mirrorUrl } from "../src/server/mirror.js";
 import { ManagedDisks } from "../src/server/managed-disks.js";
 import { restoreBackup } from "../src/server/cloudron-backup.js";
@@ -137,7 +135,7 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
   const root = await mkdtemp(join(tmpdir(), "kerndesk-managed-test-"));
   const image = join(root, "omarchy.erofs");
   await writeFile(image, "Test lower image");
-  const managed = new ManagedDisks({ root: join(root, "live"), image, mode: "browser", memoryMiB: 1024, hostSlots: 1 });
+  const managed = new ManagedDisks({ root: join(root, "live"), image });
   const server = createApp({ webRoot: ".", config: cloudronConfig(cloudron), localMode: false, disks: managed }).listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
@@ -186,8 +184,8 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
     const second = await get("/api/session", secondSession.split(";")[0]).then(response => response.json());
     assert.notEqual(user.storageId, second.storageId);
 
-    const requests = (cookie?: string) => (path: string, method = "GET", lease?: string, body?: Uint8Array) => {
-      const headers = new Headers({ Origin: cloudron.CLOUDRON_APP_ORIGIN });
+    const requests = (cookie?: string) => (path: string, method = "GET", lease?: string, body?: Uint8Array, extraHeaders?: Record<string, string>) => {
+      const headers = new Headers({ Origin: cloudron.CLOUDRON_APP_ORIGIN, ...extraHeaders });
       if (cookie) headers.set("Cookie", cookie);
       if (lease) headers.set("X-KernDesk-Lease", lease);
       if (body) headers.set("Content-Type", "application/octet-stream");
@@ -197,33 +195,37 @@ test("OIDC callback verifies state, PKCE, nonce and the provider's signed token"
     };
     const first = requests(session.split(";")[0]);
     const other = requests(secondSession.split(";")[0]);
+    const syncWrite = async (client: ReturnType<typeof requests>, lease: string, offset: number, data: Uint8Array) => {
+      const begin = await client("/sync/begin", "POST", lease);
+      assert.equal(begin.status, 201);
+      const { syncId } = (await begin.json()) as { syncId: string };
+      assert.equal((await client(`/sync/${syncId}?offset=${offset}&length=${data.length}`, "PUT", lease, data)).status, 204);
+      assert.equal((await client(`/sync/${syncId}/commit`, "POST", lease)).status, 200);
+    };
     assert.equal((await requests()("/session", "POST")).status, 401);
     const opened = await first("/session", "POST");
     assert.equal(opened.status, 201);
     const { token, size } = await opened.json() as { token: string; size: number };
-    const tail = `/disk?offset=${size - 512}&length=512`;
+    const tailRange = { Range: `bytes=${size - 512}-${size - 1}` };
     assert.equal((await first("/session", "POST")).status, 409);
-    assert.equal((await other(tail, "GET", token)).status, 409);
+    assert.equal((await other("/disk-image", "GET", token, undefined, tailRange)).status, 409);
     const otherOpened = await other("/session", "POST");
     assert.equal(otherOpened.status, 201);
     const otherToken = (await otherOpened.json()).token;
-    assert.equal((await first(tail, "GET", otherToken)).status, 409);
-    assert.equal((await first("/disk?offset=1&length=512", "GET", token)).status, 416);
-    assert.equal((await first(tail, "PUT", token, Buffer.from([1]))).status, 400);
+    assert.equal((await first("/disk-image", "GET", otherToken, undefined, tailRange)).status, 409);
     const bytes = Buffer.alloc(512, 0x52);
-    assert.equal((await first(tail, "PUT", token, bytes)).status, 204);
-    assert.equal((await first("/flush", "POST", token)).status, 204);
-    assert.deepEqual(Buffer.from(await (await first(tail, "GET", token)).arrayBuffer()), bytes);
-    assert.notDeepEqual(Buffer.from(await (await other(tail, "GET", otherToken)).arrayBuffer()), bytes);
+    await syncWrite(first, token, size - 512, bytes);
+    assert.deepEqual(Buffer.from(await (await first("/disk-image", "GET", token, undefined, tailRange)).arrayBuffer()), bytes);
+    assert.notDeepEqual(Buffer.from(await (await other("/disk-image", "GET", otherToken, undefined, tailRange)).arrayBuffer()), bytes);
     const backup = join(root, "backup");
     await managed.backup(backup);
-    assert.equal((await first(tail, "PUT", token, Buffer.alloc(512))).status, 204);
+    await syncWrite(first, token, size - 512, Buffer.alloc(512));
     assert.equal((await first("/session", "DELETE", token)).status, 200);
     assert.equal((await other("/session", "DELETE", otherToken)).status, 200);
     await restoreBackup(join(root, "live"), backup);
     const restored = (await (await first("/session", "POST")).json()).token;
-    assert.deepEqual(Buffer.from(await (await first(tail, "GET", restored)).arrayBuffer()), bytes);
-    assert.equal((await first(tail, "GET", token)).status, 409);
+    assert.deepEqual(Buffer.from(await (await first("/disk-image", "GET", restored, undefined, tailRange)).arrayBuffer()), bytes);
+    assert.equal((await first("/disk-image", "GET", token, undefined, tailRange)).status, 409);
     const statusRes = await first("/status", "GET");
     assert.equal(statusRes.status, 200);
     const statusJson = await statusRes.json() as { active: boolean; mode: string };
@@ -321,7 +323,7 @@ test("browser disk-image enforces strict lease token and atomic staged sync comm
   const root = await mkdtemp(join(tmpdir(), "kerndesk-range-test-"));
   const image = join(root, "omarchy.erofs");
   await writeFile(image, "stub-image");
-  const disks = new ManagedDisks({ root, image, mode: "browser", memoryMiB: 1024, hostSlots: 1 });
+  const disks = new ManagedDisks({ root, image });
   const server = createApp({ webRoot: root, config: null, localMode: true, disks }).listen(0, "127.0.0.1");
   try {
     await once(server, "listening");
@@ -336,8 +338,7 @@ test("browser disk-image enforces strict lease token and atomic staged sync comm
     // Acquire browser lease
     const openRes = await fetch(`${base}/api/desktop/session`, {
       method: "POST",
-      headers: { Origin: base, "Content-Type": "application/json" },
-      body: "{}",
+      headers: { Origin: base },
     });
     assert.equal(openRes.status, 201);
     const { token, size, etag } = (await openRes.json()) as { token: string; size: number; etag: string };
@@ -449,43 +450,6 @@ test("browser disk-image enforces strict lease token and atomic staged sync comm
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(root, { recursive: true, force: true });
   }
-});
-
-test("dirty-tile FNV-1a hashing detects pixel changes and packs exact tile rectangles", () => {
-  const width = 128;
-  const height = 128;
-  const rgba = Buffer.alloc(width * height * 4, 0x11);
-  const pixels = new Uint32Array(rgba.buffer, rgba.byteOffset, width * height);
-  const h0Before = hashTileU32(pixels, width, 0, 0, 64, 64);
-  const h1Before = hashTileU32(pixels, width, 64, 0, 64, 64);
-
-  // Mutate a single pixel in tile (64, 0)
-  const targetOffset = (5 * width + 70) * 4;
-  rgba[targetOffset] = 0xaa;
-  rgba[targetOffset + 1] = 0xbb;
-  rgba[targetOffset + 2] = 0xcc;
-  rgba[targetOffset + 3] = 0xff;
-
-  assert.equal(hashTileU32(pixels, width, 0, 0, 64, 64), h0Before);
-  assert.notEqual(hashTileU32(pixels, width, 64, 0, 64, 64), h1Before);
-
-  const packed = packDirtyTiles(rgba, width, [{ x: 64, y: 0, w: 64, h: 64 }]);
-  assert.equal(packed.length, 8 + 64 * 64 * 4);
-  assert.equal(packed.readUInt16LE(0), 64);
-  assert.equal(packed.readUInt16LE(2), 0);
-  assert.equal(packed.readUInt16LE(4), 64);
-  assert.equal(packed.readUInt16LE(6), 64);
-  // Check mutated pixel at (x=6, y=5) inside packed tile
-  const tilePix = 8 + (5 * 64 + 6) * 4;
-  assert.deepEqual([...packed.subarray(tilePix, tilePix + 4)], [0xaa, 0xbb, 0xcc, 0xff]);
-});
-
-test("sanitizeUploadFilename strips path traversal and shell metacharacters", () => {
-  assert.equal(sanitizeUploadFilename("../../etc/passwd"), "passwd");
-  assert.equal(sanitizeUploadFilename("C:\\Users\\test\\report (1).pdf"), "report _1_.pdf");
-  assert.equal(sanitizeUploadFilename(".hidden;rm -rf foo"), "hidden_rm -rf foo");
-  assert.match(sanitizeUploadFilename(".hidden;rm -rf /"), /^upload-\d+\.bin$/);
-  assert.match(sanitizeUploadFilename("..."), /^upload-\d+\.bin$/);
 });
 
 test("sliding OIDC session renewal re-issues cookie only once below half TTL", async () => {

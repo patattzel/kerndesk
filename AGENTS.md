@@ -2,9 +2,10 @@
 
 - Keep KernDesk independent. Treat Kernbox and Unkernel checkouts as read-only
   references. Record source revisions and preserve licenses when adapting code.
-- Keep Unkernel as the guest boundary in both execution modes. Browser mode
-  runs CPU and graphics on the client. Cloudron mode runs the VM in a Node
-  worker and serves only that user's frames and input.
+- Keep Unkernel in the client browser as the guest boundary. CPU and graphics
+  run on the client via WebAssembly + WebGL2 (opt-in WebGPU), while the
+  Cloudron server stays lightweight and handles OIDC SSO, per-account disk
+  storage, atomic staged sync, Cloudron backups, and the SSRF-safe Wisp relay.
 - Use the verified OIDC issuer and subject for managed disk ownership.
   Keep one writer per disk and coordinate backup with the active writer.
   Preserve the browser-local disk mode for development.

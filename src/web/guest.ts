@@ -35,13 +35,12 @@ export function jspiHelpMessage(): string {
   if (isEdge) {
     return (
       "WebAssembly JSPI is disabled in Microsoft Edge. " +
-      "Click the lock/shield icon in Edge's address bar and turn off \"Enhance your security on this site\" (or enable edge://flags/#enable-experimental-webassembly-jspi), then reload — " +
-      "or set KERNDESK_EXECUTION=cloudron in /app/data/env.sh to run Omarchy on your Cloudron server."
+      'Click the lock/shield icon in Edge\'s address bar and turn off "Enhance your security on this site" (or enable edge://flags/#enable-experimental-webassembly-jspi), then reload.'
     );
   }
   return (
     "This browser does not expose WebAssembly JSPI (WebAssembly.Suspending / WebAssembly.promising). " +
-    "Use an up-to-date Chromium/Edge/Firefox/Safari browser for local execution, or set KERNDESK_EXECUTION=cloudron in /app/data/env.sh to run Omarchy on your Cloudron server."
+    "Open KernDesk in an up-to-date Chromium, Edge, or Firefox browser with WebAssembly JSPI enabled."
   );
 }
 
