@@ -9,19 +9,19 @@
       <action name="Execute" command="foot" />
     </item>
     <item label="Files (Folio)">
-      <action name="Execute" command="sh -c 'command -v folio >/dev/null && exec folio || exec foot'" />
+      <action name="Execute" command="sh -c 'command -v folio >/dev/null &amp;&amp; exec folio || exec foot'" />
     </item>
     <item label="Browser (Chromium)">
       <action name="Execute" command="chromium" />
     </item>
     <item label="Markdown (Omawrite)">
-      <action name="Execute" command="sh -c 'command -v omawrite >/dev/null && exec omawrite || exec foot -e nvim'" />
+      <action name="Execute" command="sh -c 'command -v omawrite >/dev/null &amp;&amp; exec omawrite || exec foot -e nvim'" />
     </item>
     <item label="Media Viewer (Omaview)">
-      <action name="Execute" command="sh -c 'command -v omaview >/dev/null && exec omaview || exec foot'" />
+      <action name="Execute" command="sh -c 'command -v omaview >/dev/null &amp;&amp; exec omaview || exec foot'" />
     </item>
     <item label="Calculator (Omacalc)">
-      <action name="Execute" command="sh -c 'command -v omacalc >/dev/null && exec omacalc || exec foot -e python3'" />
+      <action name="Execute" command="sh -c 'command -v omacalc >/dev/null &amp;&amp; exec omacalc || exec foot -e python3'" />
     </item>
     <separator />
     <item label="Editor (Neovim)">

@@ -170,9 +170,14 @@ jobs:
           echo "Start: ${start}"
           echo "${start}" | grep -q '"state":"running"'
 
-          curl -fsS http://127.0.0.1:4191/desktop/ | grep -qi 'html'
+          desktop_html=$(curl -fsS http://127.0.0.1:4191/desktop/)
+          echo "${desktop_html}" | grep -qi 'html'
           selkies_status=$(curl -fsS http://127.0.0.1:4191/desktop/api/status)
           echo "Selkies API status: ${selkies_status}"
+
+          themed=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"theme":"catppuccin"}' http://127.0.0.1:4191/api/desktop/theme)
+          echo "Theme switch: ${themed}"
+          echo "${themed}" | grep -q '"theme":"catppuccin"'
 
           stop=$(curl -fsS -X POST http://127.0.0.1:4191/api/desktop/stop)
           echo "Stop: ${stop}"
