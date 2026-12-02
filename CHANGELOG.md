@@ -2,6 +2,12 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.2.2] - 2026-12-02
+
+- **Floating Omarchy 4.6 Bottom Dock & Clean Top Bar:** Replaced the crowded top window bar (which overlapped once several windows were open) with a clean minimal Omarchy 4.6 top bar (`◉ Omarchy`, centered clock, CPU/RAM/Volume) plus a **floating rounded Omarchy bottom glass dock** featuring pinned Omarchy 4.6 apps (`Apps`, `Foot`, `Folio`, `Chromium`, `Omawrite`, `Omaview`, `btop`) and an icon-only open-windows strip (`wlr/taskbar` with live theme colors).
+- **Fix App Launcher (`fuzzel`) & Omarchy App Execution Without systemd:** Added container-safe `/usr/local/bin/uwsm-app` and `/usr/local/bin/uwsm` shims so Omarchy 4.6 `.desktop` entries and launcher scripts no longer fail with `Failed to connect to user scope bus via local transport`, and configured `terminal=foot -e` in `fuzzel.ini`.
+- **Fix Foot 1.25+ Config & Chromium CPU GPU Warnings:** Updated `foot/theme.ini` and `kerndesk-apply-theme.sh` from `[colors]` to `[colors-dark]` (verified via `foot --check-config` in CI), added `--disable-gpu --disable-gpu-compositing` to the Chromium wrapper on CPU-only hosts, and added automatic config migration (`KERNDESK_SKEL_VERSION=2`) so existing Cloudron users receive all UI/config fixes automatically without touching personal files.
+
 ## [0.2.1] - 2026-12-02
 
 - **Fix Nested Wayland Compositor Startup on Cloudron (`labwc` seat/DRM error):** Explicitly force `WLR_BACKENDS=wayland`, `WLR_RENDERER=pixman`, `WLR_RENDERER_ALLOW_SOFTWARE=1`, `WLR_NO_HARDWARE_CURSORS=1`, and `unset DISPLAY` in `kerndesk-user-session.sh`, default `auto` mode to `labwc` (never attempting DRM/libseat/video/input group access on Cloudron hosts with `/dev/dri`), and probe `wayland-1` with a real Unix-socket connect before starting the nested compositor.

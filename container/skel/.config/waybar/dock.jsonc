@@ -1,0 +1,67 @@
+{
+  "layer": "top",
+  "position": "bottom",
+  "exclusive": true,
+  "margin-bottom": 10,
+  "height": 46,
+  "spacing": 4,
+  "modules-center": [
+    "custom/dock-apps",
+    "custom/dock-terminal",
+    "custom/dock-files",
+    "custom/dock-browser",
+    "custom/dock-editor",
+    "custom/dock-media",
+    "custom/dock-monitor",
+    "custom/dock-sep",
+    "wlr/taskbar"
+  ],
+  "custom/dock-apps": {
+    "format": "◉",
+    "tooltip-format": "Apps Launcher (Super+Space)",
+    "on-click": "fuzzel"
+  },
+  "custom/dock-terminal": {
+    "format": "󰆍",
+    "tooltip-format": "Terminal · Foot (Super+Return)",
+    "on-click": "foot"
+  },
+  "custom/dock-files": {
+    "format": "󰉋",
+    "tooltip-format": "Files · Folio (Super+Shift+F)",
+    "on-click": "sh -c 'command -v folio >/dev/null && exec folio || exec foot'"
+  },
+  "custom/dock-browser": {
+    "format": "󰊯",
+    "tooltip-format": "Browser · Chromium (Super+Shift+B)",
+    "on-click": "chromium"
+  },
+  "custom/dock-editor": {
+    "format": "󰈙",
+    "tooltip-format": "Notes · Omawrite / Neovim",
+    "on-click": "sh -c 'command -v omawrite >/dev/null && exec omawrite || exec foot -e nvim'"
+  },
+  "custom/dock-media": {
+    "format": "󰋩",
+    "tooltip-format": "Media · Omaview",
+    "on-click": "sh -c 'command -v omaview >/dev/null && exec omaview || exec foot'"
+  },
+  "custom/dock-monitor": {
+    "format": "󰍛",
+    "tooltip-format": "System Monitor · btop (Super+Shift+T)",
+    "on-click": "foot -e btop"
+  },
+  "custom/dock-sep": {
+    "format": "│",
+    "tooltip": false
+  },
+  "wlr/taskbar": {
+    "format": "{icon}",
+    "icon-size": 22,
+    "icon-theme": "Papirus-Dark",
+    "tooltip-format": "{title} · Click to focus, middle-click to close",
+    "on-click": "activate",
+    "on-click-middle": "close",
+    "ignore-list": []
+  }
+}

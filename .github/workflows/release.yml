@@ -178,8 +178,12 @@ jobs:
             set -euo pipefail
             pgrep -u omabox000 -x labwc >/dev/null
             test -S /run/kerndesk/runtime/omabox000/wayland-0
-            pgrep -u omabox000 -x waybar >/dev/null
-            echo "Verified live labwc + wayland-0 + waybar inside --read-only container!"
+            waybar_count=$(pgrep -u omabox000 -x waybar | wc -l)
+            echo "Running waybar instances (top bar + floating dock): ${waybar_count}"
+            test "${waybar_count}" -ge 2
+            su -s /bin/bash omabox000 -c "HOME=/app/data/users/omabox000 foot --check-config"
+            test "$(uwsm-app -- echo uwsm-ok)" = "uwsm-ok"
+            echo "Verified live labwc + wayland-0 + top bar + floating dock + foot config + uwsm-app shim!"
           '
 
           desktop_html=$(curl -fsS http://127.0.0.1:4191/desktop/)

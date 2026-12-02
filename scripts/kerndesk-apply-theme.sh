@@ -81,12 +81,12 @@ cat > "${HOME}/.config/waybar/theme.css" <<EOF
 @define-color accent ${ACCENT};
 EOF
 
-# Write Foot terminal theme colors.
+# Write Foot terminal theme colors (Foot 1.25+ uses [colors-dark]).
 BG_HEX="${BG#\#}"
 FG_HEX="${FG#\#}"
 ACCENT_HEX="${ACCENT#\#}"
 cat > "${HOME}/.config/foot/theme.ini" <<EOF
-[colors]
+[colors-dark]
 background=${BG_HEX}
 foreground=${FG_HEX}
 regular4=${ACCENT_HEX}

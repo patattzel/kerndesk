@@ -1,76 +1,41 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 34,
+  "height": 32,
   "spacing": 6,
   "modules-left": [
-    "custom/launcher",
-    "custom/app-terminal",
-    "custom/app-files",
-    "custom/app-browser",
-    "custom/app-editor",
-    "custom/app-monitor"
+    "custom/omarchy"
   ],
   "modules-center": [
-    "wlr/taskbar"
+    "clock"
   ],
   "modules-right": [
     "cpu",
     "memory",
-    "pulseaudio",
-    "clock"
+    "pulseaudio"
   ],
-  "custom/launcher": {
-    "format": "◉ Apps",
-    "tooltip-format": "Open Omarchy App Launcher (Super+Space)",
+  "custom/omarchy": {
+    "format": "◉  Omarchy",
+    "tooltip-format": "Open App Launcher (Super+Space)",
     "on-click": "fuzzel"
   },
-  "custom/app-terminal": {
-    "format": "Terminal",
-    "tooltip-format": "Open Foot Terminal (Super+Return)",
-    "on-click": "foot"
-  },
-  "custom/app-files": {
-    "format": "Folio",
-    "tooltip-format": "Open Omarchy 4.6 Folio File Manager (Super+Shift+F)",
-    "on-click": "sh -c 'command -v folio >/dev/null && exec folio || exec foot'"
-  },
-  "custom/app-browser": {
-    "format": "Browser",
-    "tooltip-format": "Open Chromium Browser (Super+Shift+B)",
-    "on-click": "chromium"
-  },
-  "custom/app-editor": {
-    "format": "Notes",
-    "tooltip-format": "Open Omawrite / Neovim",
-    "on-click": "sh -c 'command -v omawrite >/dev/null && exec omawrite || exec foot -e nvim'"
-  },
-  "custom/app-monitor": {
-    "format": "btop",
-    "tooltip-format": "System Monitor (Super+Shift+T)",
-    "on-click": "foot -e btop"
-  },
-  "wlr/taskbar": {
-    "format": "{title:.22}",
-    "tooltip-format": "{title} · Click to focus, middle-click to close",
-    "on-click": "activate",
-    "on-click-middle": "close"
+  "clock": {
+    "format": "{:%a %d %b  ·  %H:%M}",
+    "tooltip-format": "{:%Y-%m-%d %H:%M:%S}"
   },
   "cpu": {
     "format": "CPU {usage}%",
-    "interval": 3
+    "interval": 3,
+    "on-click": "foot -e btop"
   },
   "memory": {
     "format": "RAM {percentage}%",
-    "interval": 5
+    "interval": 5,
+    "on-click": "foot -e btop"
   },
   "pulseaudio": {
     "format": "VOL {volume}%",
     "format-muted": "MUTED",
     "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle"
-  },
-  "clock": {
-    "format": "{:%a %d %b  %H:%M}",
-    "tooltip-format": "{:%Y-%m-%d %H:%M:%S}"
   }
 }

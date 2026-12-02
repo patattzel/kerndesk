@@ -22,9 +22,12 @@ if command -v swaybg >/dev/null 2>&1; then
   fi
 fi
 
-# Launch Omarchy-themed top bar (Waybar).
+# Launch clean minimal Omarchy 4.6 top bar AND floating Omarchy bottom glass dock.
 if command -v waybar >/dev/null 2>&1; then
-  waybar >/dev/null 2>&1 &
+  waybar -c "${HOME}/.config/waybar/config.jsonc" -s "${HOME}/.config/waybar/style.css" >/dev/null 2>&1 &
+  if [ -f "${HOME}/.config/waybar/dock.jsonc" ]; then
+    waybar -c "${HOME}/.config/waybar/dock.jsonc" -s "${HOME}/.config/waybar/dock.css" >/dev/null 2>&1 &
+  fi
 fi
 
 # Launch lightweight Wayland notification daemon.
@@ -33,6 +36,6 @@ if command -v mako >/dev/null 2>&1; then
 fi
 
 # Keep Wayland clipboard contents alive after source app closes.
-if command -v wl-paste >/dev/null 2>&1; then
+if command -v wl-paste >/dev/null 2>&1 && command -v cliphist >/dev/null 2>&1; then
   wl-paste --watch cliphist store >/dev/null 2>&1 &
 fi

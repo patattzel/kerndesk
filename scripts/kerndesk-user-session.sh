@@ -120,6 +120,26 @@ if [ "${WAYLAND_READY}" != "1" ]; then
   exit 1
 fi
 
+# Migrate KernDesk-managed desktop configs (waybar, bottom dock, foot, fuzzel, labwc)
+# for existing Cloudron users when upgrading container versions, without touching user files.
+KERNDESK_SKEL_VERSION=2
+SKEL_VER_FILE="${HOME}/.kerndesk-skel-version"
+CURRENT_SKEL_VER=$(cat "${SKEL_VER_FILE}" 2>/dev/null || echo "0")
+if [ "${CURRENT_SKEL_VER}" -lt "${KERNDESK_SKEL_VERSION}" ] 2>/dev/null && [ -d /usr/share/kerndesk/skel/.config ]; then
+  for rel in waybar foot/foot.ini foot/theme.ini fuzzel/fuzzel.ini labwc/rc.xml labwc/menu.xml; do
+    src="/usr/share/kerndesk/skel/.config/${rel}"
+    dst="${HOME}/.config/${rel}"
+    if [ -d "${src}" ]; then
+      mkdir -p "${dst}"
+      cp -af "${src}/." "${dst}/"
+    elif [ -f "${src}" ]; then
+      mkdir -p "$(dirname "${dst}")"
+      cp -af "${src}" "${dst}"
+    fi
+  done
+  printf '%s\n' "${KERNDESK_SKEL_VERSION}" > "${SKEL_VER_FILE}"
+fi
+
 # Apply the user's selected Omarchy 4.6 theme before starting the compositor.
 THEME="${KERNDESK_THEME:-tokyo-night}"
 if [ -x /usr/local/bin/kerndesk-apply-theme.sh ]; then

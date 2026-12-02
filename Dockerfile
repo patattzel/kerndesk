@@ -154,6 +154,7 @@ COPY scripts/kerndesk-user-session.sh /usr/local/bin/kerndesk-user-session.sh
 COPY scripts/kerndesk-labwc-autostart.sh /usr/local/bin/kerndesk-labwc-autostart.sh
 COPY scripts/kerndesk-apply-theme.sh /usr/local/bin/kerndesk-apply-theme.sh
 COPY scripts/kerndesk-chromium.sh /usr/local/bin/chromium
+COPY scripts/kerndesk-uwsm-app.sh /usr/local/bin/uwsm-app
 COPY container/skel /usr/share/kerndesk/skel
 
 RUN chmod 0755 \
@@ -162,6 +163,8 @@ RUN chmod 0755 \
     /usr/local/bin/kerndesk-labwc-autostart.sh \
     /usr/local/bin/kerndesk-apply-theme.sh \
     /usr/local/bin/chromium \
+    /usr/local/bin/uwsm-app \
+  && ln -sf /usr/local/bin/uwsm-app /usr/local/bin/uwsm \
   && mkdir -p /app/data /run/kerndesk /usr/share/kerndesk \
   && pacman -Q omarchy | awk '{print $2}' | sed 's/-[^-]*$//' > /usr/share/kerndesk/omarchy-version \
   && echo "Recorded Omarchy package version: $(cat /usr/share/kerndesk/omarchy-version)" \

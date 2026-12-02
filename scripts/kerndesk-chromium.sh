@@ -12,6 +12,18 @@ FLAGS=(
   --no-default-browser-check
 )
 
+# Avoid GPU command-buffer errors on CPU-only Cloudron servers without a writable DRI render node.
+HAS_GPU=0
+for node in /dev/dri/renderD*; do
+  if [ -c "${node}" ] && [ -r "${node}" ] && [ -w "${node}" ]; then
+    HAS_GPU=1
+    break
+  fi
+done
+if [ "${HAS_GPU}" = "0" ]; then
+  FLAGS+=(--disable-gpu --disable-gpu-compositing)
+fi
+
 if [ -x /usr/bin/chromium ]; then
   exec /usr/bin/chromium "${FLAGS[@]}" "$@"
 elif [ -x /usr/bin/google-chrome-stable ]; then
