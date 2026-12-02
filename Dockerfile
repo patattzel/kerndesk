@@ -22,17 +22,22 @@ ENV OMARCHY_CHANNEL=${OMARCHY_CHANNEL} \
     HOST=0.0.0.0 \
     SELKIES_WEB_ROOT=/usr/share/selkies/web
 
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 # 1. Pin pacman to Omarchy's official Arch mirror snapshot + [omarchy] repository
 #    and mask limine/mkinitcpio boot hooks that cannot run inside containers.
-RUN set -euo pipefail; \
-    inherited=$(grep -E '^NoExtract' /etc/pacman.conf || true); \
-    case "${OMARCHY_CHANNEL}" in \
-      stable) mirror=stable-mirror.omarchy.org ;; \
-      edge)   mirror=mirror.omarchy.org ;; \
-      rc)     mirror=rc-mirror.omarchy.org ;; \
-      *) echo "Unsupported OMARCHY_CHANNEL=${OMARCHY_CHANNEL}" >&2; exit 1 ;; \
-    esac; \
-    cat > /etc/pacman.conf <<PACMANCONF
+RUN <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+inherited=$(grep -E '^NoExtract' /etc/pacman.conf || true)
+case "${OMARCHY_CHANNEL}" in
+  stable) mirror=stable-mirror.omarchy.org ;;
+  edge)   mirror=mirror.omarchy.org ;;
+  rc)     mirror=rc-mirror.omarchy.org ;;
+  *) echo "Unsupported OMARCHY_CHANNEL=${OMARCHY_CHANNEL}" >&2; exit 1 ;;
+esac
+
+cat > /etc/pacman.conf <<PACMANCONF
 [options]
 HoldPkg = pacman glibc
 Architecture = auto
@@ -62,12 +67,14 @@ Server = https://${mirror}/\$repo/os/\$arch
 SigLevel = Optional TrustAll
 Server = https://pkgs.omarchy.org/${OMARCHY_CHANNEL}/\$arch
 PACMANCONF
-    pacman-key --init; \
-    pacman-key --populate archlinux; \
-    (pacman-key --keyserver hkps://keyserver.ubuntu.com --recv-keys 40DFB630FF42BCFFB047046CF0134EE680CAC571 \
-      && pacman-key --lsign-key 40DFB630FF42BCFFB047046CF0134EE680CAC571) || true; \
-    pacman -Syy --noconfirm; \
-    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syuu --noconfirm
+
+pacman-key --init
+pacman-key --populate archlinux
+(pacman-key --keyserver hkps://keyserver.ubuntu.com --recv-keys 40DFB630FF42BCFFB047046CF0134EE680CAC571 \
+  && pacman-key --lsign-key 40DFB630FF42BCFFB047046CF0134EE680CAC571) || true
+pacman -Syy --noconfirm
+OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syuu --noconfirm
+EOF
 
 # 2. Install Omarchy 4.6 runtime, Hyprland, Quickshell, Waybar, native Omarchy apps, Chromium & Node 24+
 RUN set -euo pipefail; \
