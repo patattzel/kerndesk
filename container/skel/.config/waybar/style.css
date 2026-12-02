@@ -1,0 +1,82 @@
+@import url("theme.css");
+
+* {
+  font-family: "JetBrainsMono Nerd Font", "Noto Sans", monospace;
+  font-size: 12px;
+  font-weight: 500;
+  border: none;
+  border-radius: 0;
+  min-height: 0;
+}
+
+window#waybar {
+  background: alpha(@bg, 0.90);
+  color: @fg;
+  border-bottom: 1px solid alpha(@accent, 0.35);
+}
+
+#custom-launcher {
+  background: alpha(@accent, 0.18);
+  color: @accent;
+  font-weight: 700;
+  padding: 0 12px;
+  margin: 4px 2px 4px 6px;
+  border-radius: 6px;
+}
+
+#custom-launcher:hover {
+  background: @accent;
+  color: @bg;
+}
+
+#custom-app-terminal,
+#custom-app-files,
+#custom-app-browser,
+#custom-app-editor,
+#custom-app-monitor {
+  background: alpha(@fg, 0.06);
+  color: @fg;
+  padding: 0 9px;
+  margin: 4px 2px;
+  border-radius: 6px;
+}
+
+#custom-app-terminal:hover,
+#custom-app-files:hover,
+#custom-app-browser:hover,
+#custom-app-editor:hover,
+#custom-app-monitor:hover {
+  background: alpha(@accent, 0.25);
+  color: @accent;
+}
+
+#taskbar button {
+  padding: 0 10px;
+  margin: 4px 2px;
+  border-radius: 6px;
+  color: alpha(@fg, 0.85);
+  background: alpha(@fg, 0.05);
+}
+
+#taskbar button.active {
+  background: alpha(@accent, 0.24);
+  color: @fg;
+  border-bottom: 2px solid @accent;
+}
+
+#cpu,
+#memory,
+#pulseaudio,
+#clock {
+  padding: 0 10px;
+  margin: 4px 2px;
+  border-radius: 6px;
+  background: alpha(@fg, 0.05);
+  color: @fg;
+}
+
+#clock {
+  margin-right: 6px;
+  color: @accent;
+  font-weight: 600;
+}

@@ -1,22 +1,27 @@
 # KernDesk contributor instructions
 
-- Keep KernDesk independent. Treat Kernbox and Unkernel checkouts as read-only
-  references. Record source revisions and preserve licenses when adapting code.
-- Keep Unkernel in the client browser as the guest boundary. CPU and graphics
-  run on the client via WebAssembly + WebGL2 (opt-in WebGPU), while the
-  Cloudron server stays lightweight and handles OIDC SSO, per-account disk
-  storage, atomic staged sync, Cloudron backups, and the SSRF-safe Wisp relay.
-- Use the verified OIDC issuer and subject for managed disk ownership.
-  Keep one writer per disk and coordinate backup with the active writer.
-  Preserve the browser-local disk mode for development.
-- Use TypeScript with Node 24 and Vite. Keep distro URLs, storage identifiers
-  and guest startup scripts in the distro profile.
-- Run `npm ci`, `npm run typecheck`, `npm test` and `npm run build` before
-  proposing a change. For runtime changes fetch the pinned image and run
-  `npm run test:browser`.
-- Update compatibility notes with observed logs and the browser, guest
-  package versions, rendering backend and test date. Record partial results
-  as such.
-- Bump the Unkernel npm dependency and distro asset pin together. Keep
-  previously deployed distro images available to running clients during
-  upgrades. Never publish a Cloudron version that points to an unbuilt image.
+- Keep KernDesk independent. Preserve upstream licenses and attribution in
+  `THIRD-PARTY.md` for Selkies (MPL-2.0), LinuxServer.io baseimage-selkies,
+  and Omarchy (MIT).
+- Run native x86_64 Arch Linux + Omarchy 4.6 inside the Cloudron container via
+  Selkies 2.2 (`pixelflux` headless Wayland + WebCodecs over HTTPS WebSockets)
+  so every browser (Safari, Chrome, Firefox, iPadOS) gets 60 FPS website-like
+  responsiveness without WASM CPU emulation.
+- Keep strict privilege separation and Cloudron `--read-only` rootfs
+  compatibility:
+  - The public HTTP/WebSocket OIDC gateway runs unprivileged as `cloudron`.
+  - A minimal privileged spawner daemon listens ONLY on
+    `/run/kerndesk/spawner.sock` (`0660 root:cloudron`), never on TCP, and
+    never sources user-writable shell scripts.
+  - Each verified Cloudron OIDC `[iss, sub]` maps to a persistent isolated
+    Linux account (`omabox000`–`omabox255`, UID/GID `2000`–`2255`), a
+    `chmod 700` home under `/app/data/users/`, `--no-new-privs` via `setpriv`,
+    and a kernel-DAC-isolated Selkies Unix socket (`02750 <uid>:cloudron`).
+  - Keep `/app/data` 100% natively backed up by Cloudron.
+- Preserve `KERNDESK_LOCAL=1` for local development and container smoke tests.
+- Use TypeScript with Node 24+ and Vite.
+- Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build`, and
+  `npm run cloudron:verify` before proposing a change.
+- Never publish a Cloudron catalog version that points to an unbuilt or
+  untested image; let `.github/workflows/release.yml` build, smoke-test, push
+  the GHCR digest, and update `CloudronVersions.json`.

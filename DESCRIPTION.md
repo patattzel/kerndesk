@@ -1,5 +1,1 @@
-KernDesk runs a complete web-native Omarchy Linux desktop (Arch Linux ARM +
-Hyprland Wayland) directly in the user's browser via Unkernel WebAssembly and
-WebGL2/WebGPU, backed by a lightweight multi-user Cloudron server providing
-OIDC sign-in, SSRF-safe guest internet access, per-account persistent disks
-with atomic delta sync, and Cloudron backups.
+KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.

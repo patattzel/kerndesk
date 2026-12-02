@@ -1,94 +1,48 @@
-# Architecture
+# KernDesk Architecture (`v0.2.0`)
 
-## Browser execution with lightweight Cloudron backend
+KernDesk runs native x86_64 Arch Linux + Omarchy 4.6 desktops inside a Cloudron `--read-only` container with strict privilege separation and per-user Linux kernel DAC isolation.
 
-```mermaid
-flowchart LR
-  Browser["Browser · Omarchy Web UI"] -->|"Sliding Cloudron OIDC Cookie"| Node["Cloudron · Node.js 24"]
-  Browser <-->|"WebGL2, WebAudio, Local Input, Drag & Drop"| Local["Browser Worker · Unkernel"]
-  Local <-->|"Lease-Scoped HttpDisk Range + Atomic Staged Sync"| Node
-  Local <-->|"WS /ws/desktop/wisp"| Wisp["SafeWispServer · SSRF-Safe Backpressured TCP/UDP"]
-  Node --> Disks["Per-Account 4 GiB Sparse ext4 Disks"]
-  Disks -->|"Per-Owner Lock + Cloudron Backup Hook"| Backup["Cloudron Backup Site"]
+## Process & Security Boundaries
+
+```text
+Browser (Safari / Chrome / Firefox / iPadOS)
+  │  HTTPS + WebSockets (WebCodecs H.264/VP9 + Opus + Clipboard)
+  ▼
+Cloudron NGINX Reverse Proxy (:443 -> :3000)
+  │
+  ▼
+[cloudron (unprivileged)]  Node.js 24 OIDC Gateway (dist/server/index.js)
+  ├── Cloudron OIDC SSO (PKCE S256, state, nonce, RS256 JWKS, __Host- cookie)
+  ├── Origin enforcement on all state-changing POSTs and WebSocket upgrades
+  ├── Cookie stripping before proxying to upstream Selkies
+  ├── Idle Reaper (stops sessions with 0 active WS clients after idle timeout)
+  │
+  ├── JSON-RPC over /run/kerndesk/spawner.sock (0660 root:cloudron)
+  │     ▼
+  │   [root (no network sockets)]  Session Spawner Daemon (dist/server/spawner-daemon.js)
+  │     ├── Persistent OIDC storageId -> slot mapping in /app/data/users.json (0600 root:root)
+  │     ├── Deterministic pre-built pool accounts omabox000..omabox255 (UID/GID 2000..2255)
+  │     └── Spawns each user via:
+  │           setpriv --reuid=<uid> --regid=<gid> --clear-groups --no-new-privs
+  │
+  └── Zero-copy HTTP + WS proxy over /run/kerndesk/sockets/omaboxNNN/selkies.sock
+        (directory 02750 <uid>:cloudron, socket 0660 <uid>:cloudron -> unreachable by other users)
+        ▼
+      [omaboxNNN (UID 2000+, --no-new-privs, no sudo)]
+        ├── Private HOME: /app/data/users/omaboxNNN (0700 <uid>:<gid>, natively backed up by Cloudron)
+        ├── Private XDG_RUNTIME_DIR: /run/kerndesk/runtime/omaboxNNN (0700 <uid>:<gid>)
+        ├── Private session dbus-daemon + PulseAudio null sinks (output & input)
+        ├── Selkies 2.2 (pixelflux headless Smithay Wayland compositor -> wayland-1)
+        └── Nested Wayland Desktop:
+              ├── Omarchy 4.6 Studio (labwc + pixman 60 FPS + Waybar + swaybg + Fuzzel + Foot + Folio + Chromium)
+              └── Omarchy 4.6 Tiling (Hyprland + Quickshell, with automatic fallback to labwc)
 ```
 
-KernDesk runs Unkernel **exclusively on the client** inside a dedicated Web
-Worker (`1c UP` on <=2-core hosts, `2–4c SMP` on >=4-core hosts, 1536 MiB RAM
-with `[1024, 768]` fallback) with hardware-accelerated WebGL2 (`virgl`), opt-in
-WebGPU Vulkan (`?vk=1`), WebCodecs VA-API (`kwva`), and WebAudio (`kwsnd`).
+## Read-Only Root Filesystem Compatibility
 
-Because no VM runs on the server, the Cloudron container stays lightweight
-(1 GiB manifest memory limit) and scales cleanly across many concurrent users.
-Each account's writable disk uses Unkernel's lease-scoped `HttpDisk`
-(`GET /api/desktop/disk-image?lease=...`, 256 KiB Range chunks + 4 MiB
-read-ahead) backed by a local IndexedDB CoW overlay.
-[`CloudOverlaySyncer`](../src/web/cloud-desktop.ts) hashes each 4 KiB overlay
-block (64-bit FNV-1a), quiesces `/data` briefly with `fsfreeze` on live
-checkpoints, and uploads **only newly modified blocks** through a server-side
-disk-backed staging transaction (`POST /sync/begin` → `PUT /sync/:id` →
-`POST /sync/:id/commit`), applied under a single per-account lock so Cloudron
-backups never see a half-synced disk. Guest internet traffic routes through
-`/ws/desktop/wisp` to `SafeWispServer`.
+Cloudron mounts container root filesystems `--read-only` with writable `/app/data`, `/run`, and `/tmp`.
 
-### Omarchy guest & fast startup
-
-The read-only EROFS image combines 584 pinned, signature-verified Arch Linux ARM
-and Omarchy 4.5 packages (Cloudron `with-omarchy` builds exclude unused
-`debian.erofs`). To keep startup fast:
-
-1. `prepare-image.sh` pre-seeds verified TLS CA trust anchors, XDG directories,
-   GTK icon theme caches (`gtk-update-icon-cache`), Wayland Chromium flags
-   (`/home/user/.config/chromium-flags.conf`), Omarchy shell defaults, and the
-   decoded Tokyo Night wallpaper at image build time.
-2. `init.sh` starts `seatd`, `systemd-udevd` (with input trigger), and the
-   user's session D-Bus in parallel during early boot.
-3. `desktop.sh` reuses the pre-started services, launches Hyprland + Swaybg +
-   Foot with 100 ms readiness polling, starts `quickshell` asynchronously
-   (disable with `KERNDESK_ENABLE_QUICKSHELL=0`), and warms the persistent
-   per-user `fontconfig` cache once in the background after the desktop is
-   interactive.
-4. Guest helpers (`/usr/local/bin/kerndesk-*`) provide live switching across all
-   24 installed Omarchy themes (decoding `.webp` wallpapers on demand),
-   wallpaper cycling, and tuned Wayland app launchers for Nautilus, Chromium,
-   and LibreOffice.
-
-## Kernbox reuse
-
-KernDesk builds independently on proven patterns from
-[Kernbox](https://github.com/patattzel/kernbox/tree/5f04c14864b2fbd3a06836f68c0b7adf6a6b20d0)
-(MIT license preserved in [LICENSE](../LICENSE)):
-
-- DOM-to-Linux evdev mapping and automatic keyboard layout detection
-  (`src/web/desktop-keys.ts`) adapted for live Hyprland `kb_layout`/`kb_variant`
-  switching.
-- In-process SSRF-safe Wisp v1 TCP/UDP relay (`src/server/safe-wisp.ts`)
-  extended with bidirectional TCP/WebSocket backpressure, peer-connected UDP
-  sockets, SMTP port 25 blocking, and loopback, RFC1918, metadata, NAT64, 6to4,
-  Teredo, documentation, and Cloudron-internal IP filtering.
-- Cloudron OIDC multi-user isolation, `env.sh`, and Node V8 compile cache
-  (`scripts/cloudron-start.sh`).
-
-## Cloudron identity, storage, and backup
-
-Cloudron's OIDC addon supplies a verified issuer and subject. KernDesk hashes
-`[iss, sub]` with SHA-256 to derive `/var/lib/kerndesk/accounts/<identity>/`.
-Signed, sliding-renewal `__Host-` HttpOnly cookies carry identity (8 h lifetime,
-automatically renewed on heartbeats when <4 h remain). All state-changing HTTP
-requests and WebSocket upgrades enforce strict `Origin` validation.
-
-Each account owns one 4 GiB sparse `omarchy.ext4` disk with a single-writer
-lease enforced on reads and atomic staged syncs. Cloudron's `backupCommand`
-calls the running server over a private Unix socket
-(`/var/lib/kerndesk/backup.sock`) to acquire each account lock, flush any open
-disk handle (`datasync()`), and copy sparse checkpoints to
-`/app/data/kerndesk-backup`. The `restoreCommand` validates and swaps disks
-atomically while offline.
-
-To update and verify the `CloudronVersions.json` community app catalog once an
-immutable image digest is published (automated by
-`.github/workflows/release.yml` on `v*.*.*` tags):
-
-```sh
-npm run cloudron:versions -- "$IMAGE_WITH_DIGEST" "$SOURCE_COMMIT" --write CloudronVersions.json
-npm run cloudron:verify
-```
+- All 256 pool accounts (`omabox000`–`omabox255`) and `cloudron` are created at `docker build` time so `/etc/passwd` and `/etc/group` never need runtime modification.
+- LinuxServer's single-user `s6-overlay` entrypoint is replaced (`ENTRYPOINT []`) by `/app/code/scripts/cloudron-start.sh`.
+- `/app/data/config.env` is parsed strictly as `KEY=VALUE` by Node.js (never sourced as shell by `root`).
+- All user data lives under `/app/data/users/omaboxNNN` and is backed up and restored natively by Cloudron's `localstorage` addon without custom backup scripts.

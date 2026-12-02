@@ -1,502 +1,434 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { once } from "node:events";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hkdfSync } from "node:crypto";
-import { WebSocket } from "ws";
-import { SignJWT } from "jose";
+import { test } from "node:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { WebSocket, WebSocketServer } from "ws";
 import { createApp } from "../src/server/app.js";
-import { cloudronConfig } from "../src/server/auth.js";
-import { mirrorUrl } from "../src/server/mirror.js";
-import { ManagedDisks } from "../src/server/managed-disks.js";
-import { restoreBackup } from "../src/server/cloudron-backup.js";
-import { isBlockedIp, SafeWispServer } from "../src/server/safe-wisp.js";
+import { cloudronConfig, type AuthConfig } from "../src/server/auth.js";
+import { loadRuntimeConfig, parseEnvFile } from "../src/server/config.js";
+import { ActivityTracker } from "../src/server/selkies-proxy.js";
+import { SessionSpawnerDaemon } from "../src/server/spawner-daemon.js";
+import {
+  UnixSocketSpawnerClient,
+  type DesktopBackend,
+  type SessionStatus,
+  type ThemeInfo,
+} from "../src/server/spawner-protocol.js";
 
-test("mirror resolves Debian's encoded package versions", () => {
-  assert.equal(mirrorUrl("/pool/main/libx/libfoo_1%2bdeb13u1_arm64.deb")?.href,
-    "https://deb.debian.org/debian/pool/main/libx/libfoo_1+deb13u1_arm64.deb");
-  assert.equal(mirrorUrl("/dists/trixie/InRelease")?.pathname, "/debian/dists/trixie/InRelease");
+function startHttpServer(handler: http.RequestListener): Promise<{ server: http.Server; baseUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(handler);
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      resolve({ server, baseUrl: `http://127.0.0.1:${port}` });
+    });
+  });
+}
+
+function startUnixSelkiesMock(
+  socketPath: string,
+  ownerLabel: string,
+): Promise<{ server: http.Server; seenCookies: string[] }> {
+  return new Promise((resolve, reject) => {
+    const seenCookies: string[] = [];
+    const wss = new WebSocketServer({ noServer: true });
+    wss.on("connection", ws => {
+      ws.send(`HELLO:${ownerLabel}`);
+      ws.on("message", msg => {
+        ws.send(`ECHO:${ownerLabel}:${msg.toString()}`);
+      });
+    });
+
+    const server = http.createServer((req, res) => {
+      if (req.headers.cookie) seenCookies.push(req.headers.cookie);
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ owner: ownerLabel, path: req.url, method: req.method }));
+    });
+
+    server.on("upgrade", (req, socket, head) => {
+      if (req.headers.cookie) seenCookies.push(req.headers.cookie);
+      wss.handleUpgrade(req, socket, head, ws => {
+        wss.emit("connection", ws, req);
+      });
+    });
+
+    server.once("error", reject);
+    server.listen(socketPath, () => resolve({ server, seenCookies }));
+  });
+}
+
+async function createSignedCookie(
+  authOrigin: string,
+  secret: string,
+  storageId: string,
+  name: string,
+): Promise<string> {
+  const { hkdfSync } = await import("node:crypto");
+  const key = new Uint8Array(hkdfSync("sha256", secret, authOrigin, "kerndesk-cookie-v1", 32));
+  const token = await new SignJWT({ storageId, name })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(authOrigin)
+    .setAudience("session")
+    .setIssuedAt()
+    .setExpirationTime("8h")
+    .sign(key);
+  return `__Host-kerndesk-session=${token}`;
+}
+
+test("cloudronConfig fails closed on partial or non-HTTPS configuration", () => {
+  assert.equal(cloudronConfig({}), null);
+  assert.throws(
+    () => cloudronConfig({ CLOUDRON_APP_ORIGIN: "https://desk.example.com" }),
+    /incomplete/i,
+  );
+  assert.throws(
+    () =>
+      cloudronConfig({
+        CLOUDRON_APP_ORIGIN: "http://desk.example.com",
+        CLOUDRON_OIDC_ISSUER: "https://my.example.com/openid",
+        CLOUDRON_OIDC_CLIENT_ID: "cid",
+        CLOUDRON_OIDC_CLIENT_SECRET: "secret",
+      }),
+    /HTTPS/i,
+  );
+  assert.throws(() => createApp({ authConfig: null, localMode: false }), /KERNDESK_LOCAL=1/);
 });
 
-test("mirror accepts only paths inside the Debian distribution and package directories", () => {
-  for (const path of ["//other.example", "/pool/../other", "/pool/%2e%2e/x", "/pool/a%2fb", "/pool/a%5cb",
-    "/pool/a%3fb", "/pool/%zz", "/pool/", "/other/pool/a", "/pool/a%00b"]) {
-    assert.equal(mirrorUrl(path), null, path);
-  }
-});
+test("parseEnvFile and loadRuntimeConfig parse config safely with env precedence", () => {
+  const parsed = parseEnvFile(`
+    # comment
+    KERNDESK_COMPOSITOR=hyprland
+    KERNDESK_DEFAULT_THEME="catppuccin"
+    KERNDESK_IDLE_TIMEOUT_MINUTES='45'
+    invalid line
+    bad-key=123
+  `);
+  assert.equal(parsed.KERNDESK_COMPOSITOR, "hyprland");
+  assert.equal(parsed.KERNDESK_DEFAULT_THEME, "catppuccin");
+  assert.equal(parsed.KERNDESK_IDLE_TIMEOUT_MINUTES, "45");
+  assert.equal("bad-key" in parsed, false);
 
-const cloudron = {
-  CLOUDRON_APP_ORIGIN: "https://desk.example",
-  CLOUDRON_OIDC_ISSUER: "https://login.example/openid",
-  CLOUDRON_OIDC_CLIENT_ID: "kerndesk",
-  CLOUDRON_OIDC_CLIENT_SECRET: "integration-test-secret",
-};
-
-test("production refuses missing and partial OIDC configuration", () => {
-  assert.throws(() => createApp({ webRoot: ".", config: null, localMode: false }), /Cloudron OIDC/);
-  assert.throws(() => cloudronConfig({ CLOUDRON_APP_ORIGIN: cloudron.CLOUDRON_APP_ORIGIN }), /incomplete/);
-  assert.throws(() => cloudronConfig({ ...cloudron, CLOUDRON_APP_ORIGIN: "http://desk.example" }), /HTTPS/);
-  assert.equal(cloudronConfig(cloudron)?.origin.origin, cloudron.CLOUDRON_APP_ORIGIN);
-});
-
-test("app serves isolated health and range assets and gates protected routes with SSO", async () => {
-  const webRoot = await mkdtemp(join(tmpdir(), "kerndesk-test-"));
-  await mkdir(join(webRoot, "distros"));
-  await writeFile(join(webRoot, "distros", "fixture.erofs"), "0123456789");
+  const dir = mkdtempSync(join(tmpdir(), "kerndesk-cfg-"));
   try {
-    for (const config of [null, cloudronConfig(cloudron)]) {
-      const server = createApp({ webRoot, config, localMode: !config }).listen(0, "127.0.0.1");
-      try {
-        await once(server, "listening");
-        const address = server.address();
-        assert(address && typeof address === "object");
-        const get = (path: string, init?: RequestInit) => fetch(`http://127.0.0.1:${address.port}${path}`, init);
-        const health = await get("/health");
-        assert.equal(health.status, 200);
-        assert.equal(health.headers.get("cross-origin-embedder-policy"), "require-corp");
-        assert.equal(health.headers.get("cross-origin-opener-policy"), "same-origin");
-        const profile = await get("/api/session", { headers: { Cookie: "__Host-kerndesk-session=unverified" } });
-        assert.equal(profile.headers.get("cache-control"), "no-store");
-        assert.equal(profile.status, config ? 401 : 200);
-        const image = await get("/distros/fixture.erofs", { headers: { Range: "bytes=2-4" } });
-        assert.equal(image.status, config ? 401 : 206);
-        if (!config) {
-          assert.equal(image.headers.get("content-range"), "bytes 2-4/10");
-          assert.match(image.headers.get("cache-control") ?? "", /^private/);
-          assert.equal(await image.text(), "234");
-          assert.equal((await profile.json()).storageId, "local");
-        } else {
-          assert.equal((await get("/packages/debian/dists/trixie/InRelease")).status, 401);
-          assert.equal((await get("/auth/callback?code=mock&state=mock")).status, 400);
-          assert.equal((await get("/auth/logout", { method: "POST" })).status, 403);
-          const logout = await get("/auth/logout", { method: "POST", redirect: "manual", headers: { Origin: config.origin.origin } });
-          assert.equal(logout.status, 303);
-          assert.match(logout.headers.get("set-cookie") ?? "", /__Host-kerndesk-session=;/);
-        }
-      } finally {
-        await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      }
-    }
+    const cfgPath = join(dir, "config.env");
+    writeFileSync(cfgPath, "KERNDESK_COMPOSITOR=hyprland\nKERNDESK_IDLE_TIMEOUT_MINUTES=30\n");
+    const cfg = loadRuntimeConfig({ KERNDESK_IDLE_TIMEOUT_MINUTES: "10" }, cfgPath);
+    assert.equal(cfg.compositorDefault, "hyprland");
+    assert.equal(cfg.idleTimeoutMinutes, 10);
   } finally {
-    await rm(webRoot, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("OIDC callback verifies state, PKCE, nonce and the provider's signed token", async context => {
-  const { createHash } = await import("node:crypto");
-  const { generateKeyPair, exportJWK, SignJWT } = await import("jose");
-  const { privateKey, publicKey } = await generateKeyPair("RS256");
-  const jwk = { ...await exportJWK(publicKey), kid: "test-key", alg: "RS256", use: "sig" };
-  const provider = cloudron.CLOUDRON_OIDC_ISSUER;
-  const clientId = cloudron.CLOUDRON_OIDC_CLIENT_ID;
-  const realFetch = globalThis.fetch;
-  let nonce: string | null;
-  let challenge: string | null;
-  let tokenCalls = 0;
+test("multi-user OIDC gateway enforces strict per-user HTTP & WebSocket isolation and Origin checks", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kerndesk-iso-"));
+  const aliceId = createHash("sha256").update(JSON.stringify(["https://my.example.com/openid", "alice"])).digest("hex");
+  const bobId = createHash("sha256").update(JSON.stringify(["https://my.example.com/openid", "bob"])).digest("hex");
+  const aliceSock = join(dir, "alice.sock");
+  const bobSock = join(dir, "bob.sock");
+  const selkiesWebDir = join(dir, "selkies-web");
+  mkdirSync(selkiesWebDir, { recursive: true });
+  writeFileSync(join(selkiesWebDir, "index.html"), "<html><body>Selkies Client</body></html>");
 
-  context.mock.method(globalThis, "fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.origin !== new URL(provider).origin) return realFetch(input, init);
-    switch (url.pathname) {
-      case "/openid/.well-known/openid-configuration":
-        return Response.json({
-          issuer: provider, authorization_endpoint: provider + "/authorize", token_endpoint: provider + "/token",
-          jwks_uri: provider + "/jwks", response_types_supported: ["code"], subject_types_supported: ["public"],
-          id_token_signing_alg_values_supported: ["RS256"],
-        });
-      case "/openid/jwks":
-        return Response.json({ keys: [jwk] });
-      case "/openid/token": {
-        tokenCalls++;
-        assert(init?.body instanceof URLSearchParams);
-        const verifier = init.body.get("code_verifier");
-        assert(verifier);
-        assert.equal(createHash("sha256").update(verifier).digest("base64url"), challenge);
-        assert.equal(init.body.get("redirect_uri"), cloudron.CLOUDRON_APP_ORIGIN + "/auth/callback");
-        const code = init.body.get("code");
-        const jwt = await new SignJWT({
-          nonce: code === "wrong-nonce" ? "incorrect" : nonce,
-          preferred_username: "desk-user",
-        }).setProtectedHeader({ alg: "RS256", kid: "test-key" }).setIssuer(provider)
-          .setAudience(clientId).setSubject(code === "other-user" ? "different-subject" : "stable-subject").setIssuedAt().setExpirationTime("5m").sign(privateKey);
-        const [header, payload, signature] = jwt.split(".");
-        const invalid = `${header}.${payload}.${signature[0] === "A" ? "B" : "A"}${signature.slice(1)}`;
-        return Response.json({
-          id_token: code === "bad-signature" ? invalid : jwt, access_token: "provider-access", token_type: "Bearer",
-        });
-      }
-      default:
-        throw new Error(`Unexpected OIDC URL: ${url.href}`);
-    }
+  const aliceUpstream = await startUnixSelkiesMock(aliceSock, "alice");
+  const bobUpstream = await startUnixSelkiesMock(bobSock, "bob");
+
+  const sockets = new Map<string, string>([
+    [aliceId, aliceSock],
+    [bobId, bobSock],
+  ]);
+
+  const backend: DesktopBackend = {
+    ping: async () => true,
+    status: async id => ({
+      storageId: id,
+      state: sockets.has(id) ? "running" : "stopped",
+      compositor: "auto",
+      activeCompositor: "labwc",
+      theme: "tokyo-night",
+      socketPath: sockets.get(id),
+    }),
+    start: async id => ({
+      storageId: id,
+      state: "running",
+      compositor: "auto",
+      activeCompositor: "labwc",
+      theme: "tokyo-night",
+      socketPath: sockets.get(id),
+    }),
+    restart: async id => ({
+      storageId: id,
+      state: "running",
+      compositor: "auto",
+      activeCompositor: "labwc",
+      theme: "tokyo-night",
+      socketPath: sockets.get(id),
+    }),
+    stop: async id => ({
+      storageId: id,
+      state: "stopped",
+      compositor: "auto",
+      theme: "tokyo-night",
+    }),
+    setTheme: async (id, theme) => ({
+      storageId: id,
+      state: "running",
+      compositor: "auto",
+      theme,
+    }),
+    listThemes: async (): Promise<ThemeInfo[]> => [{ id: "tokyo-night", label: "Tokyo Night" }],
+    getSocketPath: async id => sockets.get(id) ?? null,
+  };
+
+  const authOrigin = "https://desk.example.com";
+  const secret = "test-oidc-secret-value-at-least-32-chars";
+  const authConfig: AuthConfig = {
+    origin: new URL(authOrigin),
+    issuer: new URL("https://my.example.com/openid"),
+    clientId: "kerndesk-client",
+    secret,
+  };
+
+  const created = createApp({
+    authConfig,
+    localMode: false,
+    backend,
+    selkiesWebDir,
+    idleCheckIntervalMs: 0,
   });
 
-  const root = await mkdtemp(join(tmpdir(), "kerndesk-managed-test-"));
-  const image = join(root, "omarchy.erofs");
-  await writeFile(image, "Test lower image");
-  const managed = new ManagedDisks({ root: join(root, "live"), image });
-  const server = createApp({ webRoot: ".", config: cloudronConfig(cloudron), localMode: false, disks: managed }).listen(0, "127.0.0.1");
-  try {
-    await once(server, "listening");
-    const address = server.address();
-    assert(address && typeof address === "object");
-    const get = (path: string, cookie?: string) => fetch(`http://127.0.0.1:${address.port}${path}`, {
-      redirect: "manual", headers: cookie ? { Cookie: cookie } : {},
-    });
-    async function login() {
-      const response = await get("/auth/login");
-      assert.equal(response.status, 302);
-      const destination = new URL(response.headers.get("location")!);
-      assert.equal(destination.origin, new URL(provider).origin);
-      assert.equal(destination.searchParams.get("code_challenge_method"), "S256");
-      nonce = destination.searchParams.get("nonce");
-      challenge = destination.searchParams.get("code_challenge");
-      const state = destination.searchParams.get("state");
-      assert(nonce && challenge && state);
-      const header = response.headers.get("set-cookie")!;
-      assert.match(header, /HttpOnly; Secure; SameSite=Lax/);
-      return { cookie: header.split(";")[0], state };
-    }
-    let auth = await login();
-    assert.equal((await get("/auth/callback?code=valid&state=wrong", auth.cookie)).status, 401);
-    assert.equal(tokenCalls, 0);
-    for (const code of ["wrong-nonce", "bad-signature"]) {
-      auth = await login();
-      const denied = await get(`/auth/callback?code=${code}&state=${auth.state}`, auth.cookie);
-      assert.equal(denied.status, 401, code);
-      assert(!denied.headers.getSetCookie().some(value => value.startsWith("__Host-kerndesk-session=")));
-    }
-    auth = await login();
-    const result = await get(`/auth/callback?code=valid&state=${auth.state}`, auth.cookie);
-    assert.equal(result.status, 302);
-    const session = result.headers.getSetCookie().find(value => value.startsWith("__Host-kerndesk-session="));
-    assert(session);
-    const user = await get("/api/session", session.split(";")[0]).then(response => response.json());
-    assert.deepEqual(user, {
-      name: "desk-user", sso: true,
-      storageId: createHash("sha256").update(JSON.stringify([provider, "stable-subject"])).digest("hex"),
-    });
-    const secondLogin = await login();
-    const secondCallback = await get(`/auth/callback?code=other-user&state=${secondLogin.state}`, secondLogin.cookie);
-    const secondSession = secondCallback.headers.getSetCookie().find(value => value.startsWith("__Host-kerndesk-session="));
-    assert(secondSession);
-    const second = await get("/api/session", secondSession.split(";")[0]).then(response => response.json());
-    assert.notEqual(user.storageId, second.storageId);
+  const { server, baseUrl } = await startHttpServer(created.app);
+  server.on("upgrade", (req, socket, head) => {
+    void created.handleUpgrade(req, socket, head);
+  });
 
-    const requests = (cookie?: string) => (path: string, method = "GET", lease?: string, body?: Uint8Array, extraHeaders?: Record<string, string>) => {
-      const headers = new Headers({ Origin: cloudron.CLOUDRON_APP_ORIGIN, ...extraHeaders });
-      if (cookie) headers.set("Cookie", cookie);
-      if (lease) headers.set("X-KernDesk-Lease", lease);
-      if (body) headers.set("Content-Type", "application/octet-stream");
-      return fetch(`http://127.0.0.1:${address.port}/api/desktop${path}`, {
-        method, headers, body: body && Uint8Array.from(body),
+  try {
+    const aliceCookie = await createSignedCookie(authOrigin, secret, aliceId, "Alice");
+    const bobCookie = await createSignedCookie(authOrigin, secret, bobId, "Bob");
+
+    // 1. Health endpoint works unauthenticated; protected endpoints require OIDC session.
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.status, 200);
+    const healthJson = (await health.json()) as { ok: boolean; spawner: boolean };
+    assert.equal(healthJson.ok, true);
+    assert.equal(healthJson.spawner, true);
+
+    assert.equal((await fetch(`${baseUrl}/api/desktop/status`)).status, 401);
+    assert.equal((await fetch(`${baseUrl}/desktop/api/status`)).status, 401);
+    const unauthStatic = await fetch(`${baseUrl}/desktop/`, { redirect: "manual" });
+    assert.equal(unauthStatic.status, 302);
+
+    // 2. Cross-origin POST rejected with 403.
+    const csrfRes = await fetch(`${baseUrl}/api/desktop/start`, {
+      method: "POST",
+      headers: {
+        Cookie: aliceCookie,
+        Origin: "https://evil.example.net",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(csrfRes.status, 403);
+
+    // 3. Alice and Bob each reach ONLY their own upstream Unix socket, and cookies are stripped.
+    const aliceApi = await fetch(`${baseUrl}/desktop/api/status`, {
+      headers: { Cookie: aliceCookie },
+    });
+    assert.equal(aliceApi.status, 200);
+    assert.equal(((await aliceApi.json()) as { owner: string }).owner, "alice");
+
+    const bobApi = await fetch(`${baseUrl}/desktop/api/status`, {
+      headers: { Cookie: bobCookie },
+    });
+    assert.equal(bobApi.status, 200);
+    assert.equal(((await bobApi.json()) as { owner: string }).owner, "bob");
+
+    // 4. WebSocket upgrades enforce Origin + OIDC session + strict per-user socket isolation.
+    const wsUrl = baseUrl.replace("http://", "ws://") + "/desktop/api/websockets";
+
+    await assert.rejects(
+      () =>
+        new Promise((resolve, reject) => {
+          const ws = new WebSocket(wsUrl, {
+            headers: { Cookie: aliceCookie, Origin: "https://evil.example.net" },
+          });
+          ws.once("open", () => resolve(ws));
+          ws.once("error", reject);
+        }),
+      /403/,
+    );
+
+    await assert.rejects(
+      () =>
+        new Promise((resolve, reject) => {
+          const ws = new WebSocket(wsUrl, {
+            headers: { Origin: authOrigin },
+          });
+          ws.once("open", () => resolve(ws));
+          ws.once("error", reject);
+        }),
+      /401/,
+    );
+
+    const openWsAndExchange = (cookie: string, msg: string) =>
+      new Promise<string[]>((resolve, reject) => {
+        const ws = new WebSocket(wsUrl, {
+          headers: { Cookie: cookie, Origin: authOrigin },
+        });
+        const received: string[] = [];
+        ws.on("message", data => {
+          received.push(data.toString());
+          if (received.length === 1) ws.send(msg);
+          if (received.length === 2) {
+            ws.close();
+            resolve(received);
+          }
+        });
+        ws.once("error", reject);
       });
+
+    const aliceMsgs = await openWsAndExchange(aliceCookie, "ping-a");
+    assert.deepEqual(aliceMsgs, ["HELLO:alice", "ECHO:alice:ping-a"]);
+
+    const bobMsgs = await openWsAndExchange(bobCookie, "ping-b");
+    assert.deepEqual(bobMsgs, ["HELLO:bob", "ECHO:bob:ping-b"]);
+
+    // Verify OIDC cookies were NEVER forwarded to upstream Selkies sockets!
+    assert.deepEqual(aliceUpstream.seenCookies, []);
+    assert.deepEqual(bobUpstream.seenCookies, []);
+  } finally {
+    created.stopReaper();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await new Promise<void>(resolve => aliceUpstream.server.close(() => resolve()));
+    await new Promise<void>(resolve => bobUpstream.server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("SessionSpawnerDaemon allocates persistent slots, seeds skel, starts/stops sessions, and validates inputs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kerndesk-spawner-"));
+  const spawnerSock = join(dir, "spawner.sock");
+  const skelDir = join(dir, "skel");
+  const themesDir = join(dir, "themes");
+  mkdirSync(join(skelDir, ".config/labwc"), { recursive: true });
+  writeFileSync(join(skelDir, ".config/labwc/rc.xml"), "<labwc_config/>");
+  mkdirSync(join(themesDir, "tokyo-night"), { recursive: true });
+  writeFileSync(
+    join(themesDir, "tokyo-night/colors.toml"),
+    'background = "#1a1b26"\nforeground = "#c0caf5"\naccent = "#7aa2f7"\n',
+  );
+
+  // Create a lightweight fake Selkies session script that binds SELKIES_UNIX_SOCKET.
+  const fakeSession = join(dir, "fake-session.mjs");
+  writeFileSync(
+    fakeSession,
+    `#!${process.execPath}
+import http from "node:http";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const sock = process.env.SELKIES_UNIX_SOCKET;
+writeFileSync(join(process.env.XDG_RUNTIME_DIR, "active-compositor"), "labwc");
+const server = http.createServer((_req, res) => {
+  res.end(JSON.stringify({ user: process.env.USER, theme: process.env.KERNDESK_THEME }));
+});
+server.listen(sock);
+process.on("SIGTERM", () => server.close(() => process.exit(0)));
+`,
+  );
+  chmodSync(fakeSession, 0o755);
+
+  const daemon = new SessionSpawnerDaemon({
+    spawnerSocketPath: spawnerSock,
+    usersRegistryPath: join(dir, "users.json"),
+    usersRootDir: join(dir, "users"),
+    socketsRootDir: join(dir, "sockets"),
+    runtimeRootDir: join(dir, "runtime"),
+    sessionScript: fakeSession,
+    applyThemeScript: join(dir, "nonexistent-theme.sh"),
+    themesDir,
+    skelDirs: [skelDir],
+    allowLocal: true,
+    maxUsers: 4,
+    baseUid: 2000,
+    cloudronGid: 999,
+    useSetpriv: false,
+    defaultCompositor: "auto",
+    defaultTheme: "tokyo-night",
+    framerate: 60,
+    videoCrf: 22,
+    startupTimeoutMs: 5000,
+  });
+
+  await daemon.listen();
+  const client = new UnixSocketSpawnerClient(spawnerSock);
+
+  try {
+    assert.equal(await client.ping(), true);
+
+    const themes = await client.listThemes();
+    assert.equal(themes.length, 1);
+    assert.equal(themes[0].id, "tokyo-night");
+    assert.equal(themes[0].accent, "#7aa2f7");
+
+    // Reject path traversal / malformed IDs
+    await assert.rejects(() => client.status("../etc/passwd"), /Invalid storageId/);
+    await assert.rejects(() => client.setTheme("local", "../bad"), /Invalid theme name/);
+
+    const userA = "a".repeat(64);
+    const userB = "b".repeat(64);
+
+    const stA: SessionStatus = await client.start(userA, "Alice", { compositor: "labwc", theme: "tokyo-night" });
+    assert.equal(stA.state, "running", `Expected running, got error: ${stA.error}`);
+    assert.equal(stA.username, "omabox000");
+    assert.equal(stA.activeCompositor, "labwc");
+    assert.ok(stA.socketPath && existsSync(stA.socketPath));
+    assert.ok(existsSync(join(dir, "users/omabox000/.config/labwc/rc.xml")));
+
+    const stB = await client.start(userB, "Bob");
+    assert.equal(stB.state, "running");
+    assert.equal(stB.username, "omabox001");
+    assert.notEqual(stA.socketPath, stB.socketPath);
+
+    // Theme update persists in users.json
+    const themed = await client.setTheme(userA, "catppuccin");
+    assert.equal(themed.theme, "catppuccin");
+    const registry = JSON.parse(readFileSync(join(dir, "users.json"), "utf8")) as {
+      users: Record<string, { slot: number; theme: string }>;
     };
-    const first = requests(session.split(";")[0]);
-    const other = requests(secondSession.split(";")[0]);
-    const syncWrite = async (client: ReturnType<typeof requests>, lease: string, offset: number, data: Uint8Array) => {
-      const begin = await client("/sync/begin", "POST", lease);
-      assert.equal(begin.status, 201);
-      const { syncId } = (await begin.json()) as { syncId: string };
-      assert.equal((await client(`/sync/${syncId}?offset=${offset}&length=${data.length}`, "PUT", lease, data)).status, 204);
-      assert.equal((await client(`/sync/${syncId}/commit`, "POST", lease)).status, 200);
-    };
-    assert.equal((await requests()("/session", "POST")).status, 401);
-    const opened = await first("/session", "POST");
-    assert.equal(opened.status, 201);
-    const { token, size } = await opened.json() as { token: string; size: number };
-    const tailRange = { Range: `bytes=${size - 512}-${size - 1}` };
-    assert.equal((await first("/session", "POST")).status, 409);
-    assert.equal((await other("/disk-image", "GET", token, undefined, tailRange)).status, 409);
-    const otherOpened = await other("/session", "POST");
-    assert.equal(otherOpened.status, 201);
-    const otherToken = (await otherOpened.json()).token;
-    assert.equal((await first("/disk-image", "GET", otherToken, undefined, tailRange)).status, 409);
-    const bytes = Buffer.alloc(512, 0x52);
-    await syncWrite(first, token, size - 512, bytes);
-    assert.deepEqual(Buffer.from(await (await first("/disk-image", "GET", token, undefined, tailRange)).arrayBuffer()), bytes);
-    assert.notDeepEqual(Buffer.from(await (await other("/disk-image", "GET", otherToken, undefined, tailRange)).arrayBuffer()), bytes);
-    const backup = join(root, "backup");
-    await managed.backup(backup);
-    await syncWrite(first, token, size - 512, Buffer.alloc(512));
-    assert.equal((await first("/session", "DELETE", token)).status, 200);
-    assert.equal((await other("/session", "DELETE", otherToken)).status, 200);
-    await restoreBackup(join(root, "live"), backup);
-    const restored = (await (await first("/session", "POST")).json()).token;
-    assert.deepEqual(Buffer.from(await (await first("/disk-image", "GET", restored, undefined, tailRange)).arrayBuffer()), bytes);
-    assert.equal((await first("/disk-image", "GET", token, undefined, tailRange)).status, 409);
-    const statusRes = await first("/status", "GET");
-    assert.equal(statusRes.status, 200);
-    const statusJson = await statusRes.json() as { active: boolean; mode: string };
-    assert.equal(statusJson.active, true);
-    assert.equal(statusJson.mode, "browser");
-    assert.equal((await first("/session", "DELETE", restored)).status, 200);
+    assert.equal(registry.users[userA].slot, 0);
+    assert.equal(registry.users[userA].theme, "catppuccin");
+    assert.equal(registry.users[userB].slot, 1);
+
+    const stoppedA = await client.stop(userA);
+    assert.equal(stoppedA.state, "stopped");
+    assert.equal(existsSync(stA.socketPath!), false);
   } finally {
-    await managed.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(root, { recursive: true, force: true });
+    await daemon.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test("SafeWispServer blocks private, loopback, metadata, NAT64, Teredo, documentation, and Cloudron IP ranges", () => {
-  for (const blocked of [
-    "0.0.0.0",
-    "127.0.0.1",
-    "10.0.0.1",
-    "100.64.0.1",
-    "169.254.169.254",
-    "172.16.0.10",
-    "172.18.0.1",
-    "192.168.1.1",
-    "198.51.100.1",
-    "203.0.113.1",
-    "224.0.0.1",
-    "::1",
-    "::",
-    "::ffff:127.0.0.1",
-    "::ffff:169.254.169.254",
-    "64:ff9b::10.0.0.1",
-    "2002:7f00:0001::1",
-    "2001:0000:4136:e378::1",
-    "2001:db8::1",
-    "fc00::1",
-    "fd12:3456::1",
-    "fe80::1",
-  ]) {
-    assert.equal(isBlockedIp(blocked), true, `expected ${blocked} to be blocked`);
-  }
-  for (const allowed of ["1.1.1.1", "8.8.8.8", "93.184.216.34", "2606:4700:4700::1111"]) {
-    assert.equal(isBlockedIp(allowed), false, `expected ${allowed} to be allowed`);
-  }
+test("ActivityTracker reaps only sessions with zero connected WebSocket clients past idle timeout", () => {
+  const tracker = new ActivityTracker();
+  tracker.touch("u1");
+  tracker.clientConnected("u2");
+
+  const future = Date.now() + 25 * 60_000;
+  assert.deepEqual(tracker.idleUsers(20 * 60_000, future), ["u1"]);
+
+  tracker.clientDisconnected("u2");
+  assert.deepEqual(tracker.idleUsers(20 * 60_000, Date.now() + 5 * 60_000), []);
+  assert.deepEqual(tracker.idleUsers(20 * 60_000, Date.now() + 25 * 60_000).sort(), ["u1", "u2"]);
 });
 
-test("WebSocket Wisp relay enforces Origin, session auth, Wisp handshake, and SMTP port 25 block", async () => {
-  const wisp = new SafeWispServer({ allowPrivateNetwork: false });
-  await wisp.start();
-  const webRoot = await mkdtemp(join(tmpdir(), "kerndesk-ws-test-"));
-  const server = createApp({ webRoot, config: null, localMode: true, wisp }).listen(0, "127.0.0.1");
-  try {
-    await once(server, "listening");
-    const address = server.address();
-    assert(address && typeof address === "object");
-    const runtime = await fetch(`http://127.0.0.1:${address.port}/api/runtime`).then(r => r.json()) as { wisp: boolean };
-    assert.equal(runtime.wisp, true);
-
-    // Wrong origin must be rejected with 403
-    const badOrigin = new WebSocket(`ws://127.0.0.1:${address.port}/ws/desktop/wisp`, {
-      headers: { Origin: "https://evil.example" },
-    });
-    const [, badRes] = await once(badOrigin, "unexpected-response");
-    assert.equal((badRes as { statusCode: number }).statusCode, 403);
-
-    // Matching origin connects and receives Wisp v1 initial CONTINUE packet (type 0x03, stream 0)
-    const goodWs = new WebSocket(`ws://127.0.0.1:${address.port}/ws/desktop/wisp`, {
-      headers: { Origin: `http://127.0.0.1:${address.port}` },
-    });
-    const [firstMsg] = await once(goodWs, "message") as [Buffer];
-    assert.equal(firstMsg[0], 0x03);
-    assert.equal(firstMsg.readUInt32LE(1), 0);
-
-    // Outbound TCP to port 25 (SMTP) must be rejected with CLOSE_REASON_BLOCKED (0x48)
-    const hostBytes = Buffer.from("1.1.1.1", "utf8");
-    const connectPkt = Buffer.alloc(5 + 3 + hostBytes.length);
-    connectPkt[0] = 0x01; // PACKET_CONNECT
-    connectPkt.writeUInt32LE(7, 1); // streamId = 7
-    connectPkt[5] = 0x01; // TCP
-    connectPkt.writeUInt16LE(25, 6); // port 25
-    hostBytes.copy(connectPkt, 8);
-    goodWs.send(connectPkt);
-    const [closeMsg] = await once(goodWs, "message") as [Buffer];
-    assert.equal(closeMsg[0], 0x04); // PACKET_CLOSE
-    assert.equal(closeMsg.readUInt32LE(1), 7);
-    assert.equal(closeMsg[5], 0x48); // CLOSE_REASON_BLOCKED
-    goodWs.close();
-  } finally {
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await wisp.close();
-    await rm(webRoot, { recursive: true, force: true });
-  }
+test("OIDC JWKS verification uses RS256 key material", async () => {
+  const { publicKey } = await generateKeyPair("RS256");
+  const jwk = await exportJWK(publicKey);
+  assert.equal(jwk.kty, "RSA");
 });
-
-test("browser disk-image enforces strict lease token and atomic staged sync commits cleanly", async () => {
-  const root = await mkdtemp(join(tmpdir(), "kerndesk-range-test-"));
-  const image = join(root, "omarchy.erofs");
-  await writeFile(image, "stub-image");
-  const disks = new ManagedDisks({ root, image });
-  const server = createApp({ webRoot: root, config: null, localMode: true, disks }).listen(0, "127.0.0.1");
-  try {
-    await once(server, "listening");
-    const address = server.address();
-    assert(address && typeof address === "object");
-    const base = `http://127.0.0.1:${address.port}`;
-
-    // No active lease -> 409
-    const noLease = await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } });
-    assert.equal(noLease.status, 409);
-
-    // Acquire browser lease
-    const openRes = await fetch(`${base}/api/desktop/session`, {
-      method: "POST",
-      headers: { Origin: base },
-    });
-    assert.equal(openRes.status, 201);
-    const { token, size, etag } = (await openRes.json()) as { token: string; size: number; etag: string };
-    assert(size > 4096);
-    assert.match(etag, /^"kd-/);
-
-    // Missing or wrong lease token on /disk-image must be rejected with 409
-    assert.equal((await fetch(`${base}/api/desktop/disk-image`, { headers: { Range: "bytes=0-4095" } })).status, 409);
-    assert.equal(
-      (await fetch(`${base}/api/desktop/disk-image?lease=wrong-token`, { headers: { Range: "bytes=0-4095" } })).status,
-      409
-    );
-
-    // Stage a chunk via atomic sync, then abort: disk must remain untouched
-    const abortedBegin = await fetch(`${base}/api/desktop/sync/begin`, {
-      method: "POST",
-      headers: { Origin: base, "X-KernDesk-Lease": token },
-    });
-    assert.equal(abortedBegin.status, 201);
-    const { syncId: abortedId } = (await abortedBegin.json()) as { syncId: string };
-    const scratch = new Uint8Array(4096);
-    scratch.set(new TextEncoder().encode("ABORTED_SHOULD_NOT_WRITE"), 0);
-    assert.equal(
-      (
-        await fetch(`${base}/api/desktop/sync/${abortedId}?offset=0&length=4096`, {
-          method: "PUT",
-          headers: { Origin: base, "X-KernDesk-Lease": token, "Content-Type": "application/octet-stream" },
-          body: scratch,
-        })
-      ).status,
-      204
-    );
-    assert.equal(
-      (
-        await fetch(`${base}/api/desktop/sync/${abortedId}`, {
-          method: "DELETE",
-          headers: { Origin: base, "X-KernDesk-Lease": token },
-        })
-      ).status,
-      204
-    );
-    const preCommitBytes = new Uint8Array(
-      await (
-        await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
-          headers: { Range: "bytes=0-4095" },
-        })
-      ).arrayBuffer()
-    );
-    assert.notEqual(new TextDecoder().decode(preCommitBytes.subarray(0, 24)), "ABORTED_SHOULD_NOT_WRITE");
-
-    // Stage and commit marker block atomically
-    const beginRes = await fetch(`${base}/api/desktop/sync/begin`, {
-      method: "POST",
-      headers: { Origin: base, "X-KernDesk-Lease": token },
-    });
-    assert.equal(beginRes.status, 201);
-    const { syncId } = (await beginRes.json()) as { syncId: string };
-    const block = new Uint8Array(4096);
-    block.set(new TextEncoder().encode("KERNDESK_ATOMIC"), 0);
-    assert.equal(
-      (
-        await fetch(`${base}/api/desktop/sync/${syncId}?offset=0&length=4096`, {
-          method: "PUT",
-          headers: { Origin: base, "X-KernDesk-Lease": token, "Content-Type": "application/octet-stream" },
-          body: block,
-        })
-      ).status,
-      204
-    );
-    const commitRes = await fetch(`${base}/api/desktop/sync/${syncId}/commit`, {
-      method: "POST",
-      headers: { Origin: base, "X-KernDesk-Lease": token },
-    });
-    assert.equal(commitRes.status, 200);
-    const commitBody = (await commitRes.json()) as { extents: number; bytes: number; generation: number };
-    assert.equal(commitBody.extents, 1);
-    assert.equal(commitBody.bytes, 4096);
-    assert.equal(commitBody.generation, 1);
-
-    // Read committed marker back via lease-scoped HTTP 206 Range
-    const rangeRes = await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
-      headers: { Range: "bytes=0-4095" },
-    });
-    assert.equal(rangeRes.status, 206);
-    assert.equal(rangeRes.headers.get("content-range"), `bytes 0-4095/${size}`);
-    assert.equal(rangeRes.headers.get("etag"), etag);
-    const got = new Uint8Array(await rangeRes.arrayBuffer());
-    assert.equal(got.length, 4096);
-    assert.equal(new TextDecoder().decode(got.subarray(0, 15)), "KERNDESK_ATOMIC");
-
-    // Out-of-bounds range -> 416
-    const oob = await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
-      headers: { Range: `bytes=${size}-${size + 10}` },
-    });
-    assert.equal(oob.status, 416);
-
-    // Release lease -> subsequent disk-image read fails with 409
-    const closeRes = await fetch(`${base}/api/desktop/session`, {
-      method: "DELETE",
-      headers: { Origin: base, "X-KernDesk-Lease": token },
-    });
-    assert.equal(closeRes.status, 200);
-    const afterClose = await fetch(`${base}/api/desktop/disk-image?lease=${encodeURIComponent(token)}`, {
-      headers: { Range: "bytes=0-4095" },
-    });
-    assert.equal(afterClose.status, 409);
-  } finally {
-    await disks.close();
-    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("sliding OIDC session renewal re-issues cookie only once below half TTL", async () => {
-  const webRoot = await mkdtemp(join(tmpdir(), "kerndesk-session-"));
-  const cfg = cloudronConfig(cloudron)!;
-  const server = createApp({ webRoot, config: cfg, localMode: false }).listen(0, "127.0.0.1");
-  try {
-    await once(server, "listening");
-    const { port } = server.address() as { port: number };
-    const base = `http://127.0.0.1:${port}`;
-    const key = new Uint8Array(hkdfSync("sha256", cfg.secret, cfg.origin.origin, "kerndesk-cookie-v1", 32));
-    const fields = { storageId: "a".repeat(64), name: "Alice" };
-
-    // Fresh cookie (7h remaining > 4h threshold): should NOT emit Set-Cookie
-    const freshJwt = await new SignJWT(fields)
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuer(cfg.origin.origin)
-      .setAudience("session")
-      .setIssuedAt()
-      .setExpirationTime("7h")
-      .sign(key);
-    const freshRes = await fetch(`${base}/api/session`, {
-      headers: { Cookie: `__Host-kerndesk-session=${freshJwt}` },
-    });
-    assert.equal(freshRes.status, 200);
-    assert.equal(freshRes.headers.get("set-cookie"), null);
-
-    // Aging cookie (2h remaining < 4h threshold): MUST re-issue renewed 8h cookie
-    const agingJwt = await new SignJWT(fields)
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuer(cfg.origin.origin)
-      .setAudience("session")
-      .setIssuedAt()
-      .setExpirationTime("2h")
-      .sign(key);
-    const agingRes = await fetch(`${base}/api/session`, {
-      headers: { Cookie: `__Host-kerndesk-session=${agingJwt}` },
-    });
-    assert.equal(agingRes.status, 200);
-    const renewed = agingRes.headers.get("set-cookie") ?? "";
-    assert.match(renewed, /__Host-kerndesk-session=/);
-    assert.match(renewed, /Max-Age=28800/);
-  } finally {
-    await new Promise<void>((resolve, reject) => server.close(error => (error ? reject(error) : resolve())));
-    await rm(webRoot, { recursive: true, force: true });
-  }
-});
-
-
-

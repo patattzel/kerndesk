@@ -1,173 +1,87 @@
 # KernDesk
 
-KernDesk is a web-native **Omarchy Linux desktop** (Arch Linux ARM + Hyprland
-Wayland) built on the architectural foundation of [Kernbox](https://github.com/patattzel/kernbox),
-powered by [Unkernel](https://github.com/pithings/unkernel) WebAssembly in the
-browser, with native **Cloudron OIDC SSO**, per-account persistent disks,
-atomic delta sync, and Cloudron backups.
+**Native 60 FPS Arch Linux + Omarchy 4.6 multi-user desktops on Cloudron**, powered by **Selkies 2.2** (`pixelflux` headless Wayland + WebCodecs over HTTPS WebSockets), **Cloudron OIDC SSO**, kernel-enforced per-user Linux isolation, and **100% native Cloudron backups**.
 
-## Highlights
+## Why Native Omarchy 4.6 + Selkies?
 
-- **Complete Omarchy 4.5 Desktop in the Browser:** Signature-verified Arch Linux
-  ARM EROFS image (584 pinned packages) with Hyprland 0.56, Quickshell top bar,
-  24 built-in Omarchy themes, Tokyo Night wallpaper, Foot terminal, Fuzzel
-  launcher, Neovim (`omarchy-nvim`), btop, Nautilus, Omarchy Chromium, and
-  LibreOffice.
-- **Zero-Server-CPU Architecture with Multi-User Cloudron Storage:**
-  - Runs Omarchy locally on each user's device in an adaptive Web Worker
-    (`1c UP` on <=2-core hosts, `2–4c SMP` on >=4-core hosts) via WebAssembly +
-    WebGL2 (`virgl`, opt-in WebGPU Vulkan via `?vk=1`) + WebAudio + WebCodecs
-    VA-API — keeping the Cloudron container lightweight (~1 GiB RAM limit) and
-    effortlessly scalable to many concurrent users.
-  - Uses Unkernel's lease-scoped `HttpDisk` (`GET /api/desktop/disk-image?lease=…`,
-    256 KiB Range chunks + 4 MiB read-ahead) with a local IndexedDB CoW overlay
-    and an **incremental, atomic staged sync** (`CloudOverlaySyncer`: 64-bit
-    FNV-1a block hashing + brief `fsfreeze` quiescing + single-lock server
-    commit) so only changed 4 KiB blocks are uploaded and Cloudron backups never
-    observe a torn `ext4` disk.
-- **Fast Startup Pipeline:**
-  - Parallel early-boot `seatd`, `udevd`, and user D-Bus in `init.sh`.
-  - Pre-seeded TLS CA trust anchors, XDG directories, GTK icon caches, Wayland
-    Chromium flags, and Omarchy shell defaults in the read-only image.
-  - Lazy Terminal PTY, opt-in WebGPU (`?vk=1`), and asynchronous Omarchy
-    Quickshell top bar (disable with `KERNDESK_ENABLE_QUICKSHELL=0`), plus
-    one-time background `fontconfig` cache warming persisted on the user disk.
-- **Kernbox-Grade Security & Networking:**
-  - In-process SSRF-safe **Wisp v1 TCP/UDP relay** (`/ws/desktop/wisp`) with
-    bidirectional TCP/WebSocket backpressure, peer-bound UDP sockets, SMTP port
-    25 blocking, and RFC1918, loopback, link-local/metadata, NAT64, 6to4,
-    Teredo, documentation, and Cloudron-internal IP filtering.
-  - Cloudron OIDC (PKCE + Nonce + RS256 JWKS verification) with sliding-renewal
-    `__Host-` HttpOnly cookies, strict single-writer lease fencing, and SHA-256
-    `[iss, sub]` disk isolation.
-  - Atomic Cloudron backup and offline restore hooks.
-- **Omarchy-Style Web UX:**
-  - Clean top bar paired with a unified floating Tokyo Night glass dock
-    (visible in both windowed and Fullscreen modes, with one-click **`✕ Close`**
-    button and auto-hide), full-stage proportional canvas scaling, live 24-theme
-    switcher, auto-detected keyboard layouts (`US`, `CH (DE)`, `CH (FR)`, `DE`,
-    `FR`, `UK`), bidirectional Wayland clipboard (`wl-clipboard` + native
-    Safari/Chrome `Cmd+V`), **Drag & Drop file uploads into `~/Downloads`**,
-    Fullscreen Keyboard Lock (`navigator.keyboard.lock`) + windowed
-    `Ctrl+Alt → Super` alias + `Alt+F4` / `Super+Q` / `Super+W` window closing,
-    dynamic display resize, WebAudio mute, tab-close protection, and lazy docked
-    guest console.
+Earlier `0.1.x` releases ran ARM64 Linux inside WebAssembly CPU emulation in the browser. While portable, emulating desktop GUI apps in WASM is inherently sluggish—especially in Safari.
 
-## Run locally
+Starting with **`v0.2.0`**, KernDesk runs **native x86_64 Arch Linux + Omarchy 4.6 (`rc` channel)** directly on your Cloudron server and streams the Wayland desktop at **60 FPS** over standard HTTPS WebSockets via **Selkies 2.2**:
 
-Use Node.js 24+ and an up-to-date Chromium, Edge, or Firefox browser with
-WebAssembly JSPI, WebGL2, and Web Locks. Access the app over `localhost` or
-HTTPS.
+- **Feels like a native website:** Hardware-decoded WebCodecs H.264/VP9, damage-aware paint-over to crisp lossless text (`CRF 12`), **0 ms browser CSS cursors**, dynamic HiDPI window resize, two-way clipboard, Opus audio, and `0 bytes/s` bandwidth when idle.
+- **Works everywhere:** Safari (macOS & iPadOS), Chrome, Edge, and Firefox—pure HTTPS WebSockets through Cloudron's reverse proxy, no UDP/TURN ports required.
+- **Real Omarchy 4.6 (`rc`):** Ships official `omarchy` and `omarchy-settings` packages, **Folio** file manager, **Omaview**, **Omawrite**, **Omacalc**, **Foot**, **Fuzzel**, **Neovim**, **btop**, **lazygit**, Wayland-native **Chromium**, **Hyprland**, **Quickshell**, **Waybar**, and **24+ live-switchable Omarchy themes**.
+- **Two Wayland Compositors:**
+  - **Omarchy 4.6 Studio (`labwc` + `pixman`, default on CPU-only VPSes):** Ultra-low CPU usage, effortless 60 FPS on any Cloudron VPS, Omarchy top bar & launcher, crisp window Close/Maximize/Minimize buttons, and full Omarchy keyboard shortcuts.
+  - **Omarchy 4.6 Tiling (`Hyprland` + `Quickshell`):** Full Omarchy 4.6 Hyprland tiling experience (auto-selected when `/dev/dri/renderD*` GPU is attached, or selectable anytime from the top bar with automatic fallback to `labwc`).
+- **True Multi-User Isolation:** Every Cloudron OIDC identity (`sha256([iss, sub])`) gets its own pre-allocated Linux account (`omabox000`–`omabox255`, UID/GID `2000`–`2255`), a `chmod 700` home directory, private `XDG_RUNTIME_DIR`, private D-Bus & PulseAudio, `--no-new-privs` via `setpriv` (no `sudo`), and a kernel-DAC-isolated Selkies Unix socket (`02750 <uid>:cloudron`).
+- **100% Native Cloudron Backups:** All user homes live in `/app/data/users/` alongside `/app/data/users.json`. Cloudron backs up and restores everything natively—no disk images or custom backup hooks needed.
+- **Automatic Idle Reaping:** Sessions stay warm across page reloads for instant `<200ms` reconnects and automatically shut down after `20` minutes of inactivity (configurable) to reclaim 100% RAM/CPU.
 
-```sh
-npm ci
-npm run fetch:distro
-npm run build
-KERNDESK_LOCAL=1 npm start
-```
+## Install on Cloudron (Cloudron 10+ Community App)
 
-Open <http://localhost:3000>, choose a **Desktop** profile, and select **Start
-desktop** (or **Launch Omarchy**). Click the display to send keys to Linux;
-press **Ctrl+Esc** to return focus to the browser controls.
+1. Open your Cloudron Dashboard → **App Store** → **Add custom app / Community app**.
+2. Paste the version catalog URL:
+   ```text
+   https://raw.githubusercontent.com/patattzel/kerndesk/main/CloudronVersions.json
+   ```
+3. Or install via the Cloudron CLI:
+   ```sh
+   cloudron install --versions-url https://raw.githubusercontent.com/patattzel/kerndesk/main/CloudronVersions.json
+   ```
 
-## Build the Omarchy Image
+## Configuration (`/app/data/config.env`)
 
-Build the signed Arch Linux ARM + Omarchy 4.5 EROFS image (requires Docker and
-several gigabytes for build storage and package caches):
-
-```sh
-docker build --target omarchy-image --output type=local,dest=public/distros .
-npm run build
-KERNDESK_LOCAL=1 npm start
-```
-
-On Debian 13 or compatible Linux, install `ca-certificates`, `curl`,
-`desktop-file-utils`, `erofs-utils` (1.8.6+), `fakeroot`, `gnupg`,
-`gtk-update-icon-cache`, `libglib2.0-bin`, `pacman-package-manager`,
-`shared-mime-info`, `systemd`, `webp`, `xz-utils`, and `zstd`, then run
-`npm run build:omarchy`.
-
-## Cloudron Deployment
-
-### Install as a Cloudron Community App (Cloudron 10+, Recommended)
-
-KernDesk is published as a Cloudron Community App via `CloudronVersions.json`
-and GitHub Container Registry (`ghcr.io/patattzel/kerndesk`).
-
-1. In your Cloudron Dashboard, open **App Store → Add custom app / Community app**.
-2. Enter the version catalog URL:
-
-```text
-https://raw.githubusercontent.com/patattzel/kerndesk/main/CloudronVersions.json
-```
-
-3. Cloudron fetches the latest published version and notifies you automatically
-   when new releases are published.
-
-Or install via the Cloudron CLI:
-
-```sh
-cloudron install --versions-url https://raw.githubusercontent.com/patattzel/kerndesk/main/CloudronVersions.json
-```
-
-### Direct Image Install (Fallback)
-
-```sh
-cloudron install --location kerndesk.example.com --image ghcr.io/patattzel/kerndesk:latest
-```
-
-To build the full Omarchy Cloudron image (`--target with-omarchy`) yourself:
-
-```sh
-docker build --target with-omarchy -t ghcr.io/<owner>/kerndesk:<version> .
-cloudron install --location kerndesk.example.com --image ghcr.io/<owner>/kerndesk:<version>
-```
-
-### Publishing a Release
-
-Releases are built and published automatically by
-[`.github/workflows/release.yml`](.github/workflows/release.yml):
-
-1. Bump `"version"` in `package.json`, `package-lock.json`, and
-   `CloudronManifest.json`, and add a matching `## [X.Y.Z] - YYYY-MM-DD` section
-   to `CHANGELOG.md`.
-2. Run `npm run cloudron:verify` locally, commit to `main`, and push the tag
-   `git tag vX.Y.Z && git push origin vX.Y.Z` (or trigger **Release Cloudron
-   Community App** via `workflow_dispatch`).
-3. The workflow validates metadata and tests, builds and smoke-tests the
-   `--target with-omarchy` container, pushes `ghcr.io/patattzel/kerndesk:<version>`
-   and `:latest`, updates `CloudronVersions.json` on `main` with the immutable
-   `sha256` digest, and creates the GitHub Release `vX.Y.Z`.
-4. After the very first package push, ensure `ghcr.io/patattzel/kerndesk` is
-   set to **Public** under GitHub Packages settings so Cloudron servers can pull
-   it without credentials.
-
-### Configuration
-
-Configure via `cloudron env set` or `/app/data/env.sh` (created automatically on
-first boot on Cloudron):
+Optional defaults can be customized via Cloudron File Manager in `/app/data/config.env` (or via `cloudron env set`):
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `KERNDESK_ALLOW_PRIVATE_NETWORK` | `0` | Allow guest Wisp access to private/RFC1918 IPs (keep `0` on multi-user servers!) |
+| `KERNDESK_COMPOSITOR` | `auto` | `auto` (Hyprland with GPU, `labwc` on CPU VPS), `labwc`, or `hyprland` |
+| `KERNDESK_DEFAULT_THEME` | `tokyo-night` | Initial Omarchy 4.6 theme for new users |
+| `KERNDESK_IDLE_TIMEOUT_MINUTES` | `20` | Stop inactive user desktops after N minutes (`0` disables) |
+| `KERNDESK_FRAMERATE` | `60` | Target Selkies frame rate (`15`–`120`) |
+| `KERNDESK_VIDEO_CRF` | `22` | Video quality CRF (`10`–`40`; paint-over refines idle text to CRF 12) |
 
-## Verify
+## Keyboard Shortcuts (Omarchy 4.6)
+
+- `Super+Space` / `Alt+Space` — App Launcher (`fuzzel`)
+- `Super+Return` — Terminal (`foot`)
+- `Super+Shift+F` / `Super+E` — File Manager (`folio`)
+- `Super+Shift+B` — Browser (`chromium`)
+- `Super+Shift+N` — Neovim
+- `Super+Shift+T` — System Monitor (`btop`)
+- `Super+Q` / `Super+W` / `Alt+F4` — Close active window
+- `Super+Left` / `Super+Right` / `Super+Up` — Tile left, right, or maximize
+- `Super+1`..`4` — Switch workspaces
+
+Tip: Click **Fullscreen** in the top bar to enable browser Keyboard Lock (`navigator.keyboard.lock`) so `Super`, `Alt+Tab`, and `Ctrl+W` pass directly into Omarchy.
+
+## Local Development
 
 ```sh
+npm ci
 npm run typecheck
 npm test
-npx playwright install chromium
-npm run test:browser
+npm run build
+npm run cloudron:verify
 ```
 
-Run the Omarchy browser & Cloudron managed-disk persistence suite with the built
-image:
+To test the full container locally on a `--read-only` rootfs (just like Cloudron):
 
 ```sh
-KERNDESK_TEST_OMARCHY=1 npm run test:browser -- omarchy.spec.ts managed-omarchy.spec.ts
+docker build -t kerndesk:local .
+docker run --rm --read-only \
+  --tmpfs /run:rw,exec,size=512m \
+  --tmpfs /tmp:rw,nosuid,size=512m \
+  -v "$(pwd)/.local-data:/app/data" \
+  -e KERNDESK_LOCAL=1 \
+  -p 127.0.0.1:3000:3000 \
+  kerndesk:local
 ```
 
+## Documentation & Licensing
+
 - [Architecture](docs/architecture.md)
-- [Compatibility results and reproduction](docs/compatibility.md)
-- [Roadmap](ROADMAP.md)
-- [Third-party notices and corresponding sources](THIRD-PARTY.md)
+- [Compatibility & Benchmarks](docs/compatibility.md)
+- [Third-Party Licenses](THIRD-PARTY.md)
+- License: [MIT](LICENSE)

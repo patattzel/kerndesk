@@ -4,14 +4,10 @@ permissions:
   contents: read
 
 jobs:
-  checks:
-    name: Checks (${{ matrix.profile }})
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [desktop, hyprland, omarchy]
+  unit-and-build:
+    name: Typecheck, unit tests, and build
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -20,36 +16,77 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - if: matrix.profile == 'desktop'
-        run: npm test && npm run cloudron:verify
-      - run: npm run fetch:distro
-      - name: Build the signed Omarchy guest
-        if: matrix.profile == 'omarchy'
-        run: docker build --target omarchy-image --output type=local,dest=public/distros .
+      - run: npm test
       - run: npm run build
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:browser -- '/${{ matrix.profile }}\.spec\.ts$'
-        env:
-          KERNDESK_TEST_OMARCHY: ${{ matrix.profile == 'omarchy' && '1' || '' }}
-      - if: matrix.profile == 'omarchy'
-        run: npm run test:browser -- managed-omarchy.spec.ts --output managed-test-results
-        env:
-          KERNDESK_TEST_OMARCHY: "1"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: browser-evidence-${{ matrix.profile }}
-          path: |
-            test-results/
-            managed-test-results/
-          if-no-files-found: ignore
-      - if: matrix.profile == 'desktop'
-        run: docker build -t kerndesk:ci .
-      - name: Smoke test the Cloudron container
-        if: matrix.profile == 'desktop'
+      - run: npm run cloudron:verify
+
+  container-smoke:
+    name: Build and smoke-test native Omarchy 4.6 + Selkies container
+    needs: unit-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free runner disk space
+        shell: bash
         run: |
-          docker run -d --read-only --name kerndesk-ci -e KERNDESK_LOCAL=1 -e HOST=0.0.0.0 -p 127.0.0.1:4190:3000 kerndesk:ci
-          trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci' EXIT
-          curl --fail --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:4190/health
-          status=$(curl -fsS -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-31' http://127.0.0.1:4190/distros/debian.erofs)
-          test "$status" = 206
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build native Omarchy 4.6 + Selkies image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: with-omarchy
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: kerndesk:ci
+          cache-from: type=gha,scope=with-omarchy-v2
+          cache-to: type=gha,scope=with-omarchy-v2,mode=max
+
+      - name: Smoke test read-only Cloudron container and live Selkies session
+        shell: bash
+        run: |
+          set -euo pipefail
+          DATA_DIR=$(mktemp -d)
+          docker run -d \
+            --read-only \
+            --tmpfs /run:rw,exec,size=512m \
+            --tmpfs /tmp:rw,nosuid,size=512m \
+            -v "${DATA_DIR}:/app/data" \
+            --name kerndesk-ci \
+            -e KERNDESK_LOCAL=1 \
+            -e HOST=0.0.0.0 \
+            -p 127.0.0.1:4190:3000 \
+            kerndesk:ci
+          trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci; rm -rf "${DATA_DIR}"' EXIT
+
+          health=$(curl --fail --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:4190/health)
+          echo "Health: ${health}"
+          echo "${health}" | grep -q '"spawner":true'
+
+          runtime=$(curl -fsS http://127.0.0.1:4190/api/runtime)
+          echo "Runtime: ${runtime}"
+          echo "${runtime}" | grep -q '"engine":"selkies-native"'
+
+          themes=$(curl -fsS http://127.0.0.1:4190/api/desktop/themes)
+          echo "Themes count: $(echo "${themes}" | jq '.themes | length')"
+          test "$(echo "${themes}" | jq '.themes | length')" -ge 10
+
+          start=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"compositor":"auto"}' http://127.0.0.1:4190/api/desktop/start)
+          echo "Start: ${start}"
+          echo "${start}" | grep -q '"state":"running"'
+
+          # Verify Selkies HTML5 client and reverse-proxied Selkies API respond through the DAC-isolated Unix socket
+          curl -fsS http://127.0.0.1:4190/desktop/ | grep -qi 'html'
+          selkies_status=$(curl -fsS http://127.0.0.1:4190/desktop/api/status)
+          echo "Selkies API status: ${selkies_status}"
+
+          stop=$(curl -fsS -X POST http://127.0.0.1:4190/api/desktop/stop)
+          echo "Stop: ${stop}"
+          echo "${stop}" | grep -q '"state":"stopped"'

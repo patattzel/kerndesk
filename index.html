@@ -1,266 +1,164 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#0f1017">
-  <meta name="description" content="KernDesk — Web-native Omarchy Linux desktop powered by Unkernel, Hyprland, and Cloudron OIDC.">
-  <title>KernDesk · Omarchy Web Desktop</title>
-</head>
-<body data-state="idle">
-  <header class="topbar" id="topbar">
-    <div class="topbar-left">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square" stroke-linejoin="miter">
-            <path d="M5 4v16M5 12l8-8M9.5 10.5L19 20"/>
-          </svg>
-        </span>
-        <h1>KernDesk</h1>
-        <span class="brand-tag" id="mode-pill">Omarchy</span>
-      </div>
-
-      <div class="status-pill">
-        <span class="status-dot" id="status-dot" aria-hidden="true"></span>
-        <p id="status" role="status">Checking session…</p>
-      </div>
-
-      <div class="account-box">
-        <span id="profile" class="account-name"></span>
-        <a id="sign-in" class="bar-btn bar-btn-primary" href="/auth/login" hidden>Sign in</a>
-        <form id="sign-out" action="/auth/logout" method="post" hidden>
-          <button type="submit" class="bar-btn">Sign out</button>
-        </form>
-      </div>
-    </div>
-
-    <div class="topbar-right">
-      <div class="control-group" id="profile-group">
-        <label class="sr-only" for="desktop-profile">Desktop</label>
-        <select id="desktop-profile" class="bar-select" disabled>
-          <option value="openbox">Openbox (Xorg)</option>
-          <option value="hyprland">Hyprland (Debian)</option>
-          <option value="omarchy">Omarchy 4.5 (Arch)</option>
-        </select>
-      </div>
-
-      <button type="button" id="start" class="bar-btn bar-btn-primary" disabled>Start desktop</button>
-      <button type="button" id="stop" class="bar-btn bar-btn-danger" disabled>Shut down</button>
-
-      <div class="bar-divider" aria-hidden="true"></div>
-
-      <select id="theme-select" class="bar-select bar-select-compact" aria-label="Omarchy theme" title="Switch Omarchy theme" hidden>
-        <option value="tokyo-night">Tokyo Night</option>
-      </select>
-      <button type="button" id="btn-wallpaper" class="bar-btn bar-btn-icon" title="Cycle theme wallpaper (Super+Ctrl+Space)" hidden>Wall</button>
-
-      <select id="resolution-select" class="bar-select bar-select-compact" aria-label="Display resolution" title="Display resolution" hidden>
-        <option value="1024x640">1024×640</option>
-        <option value="1280x720">1280×720</option>
-        <option value="1440x900">1440×900</option>
-        <option value="1600x900">1600×900</option>
-        <option value="1920x1080">1920×1080</option>
-        <option value="fit">Fit Window</option>
-      </select>
-
-      <select id="kbd-select" class="bar-select bar-select-compact" aria-label="Keyboard layout" title="Keyboard layout (auto-detected)" hidden></select>
-
-      <button type="button" id="btn-sync" class="bar-btn bar-btn-icon" title="Sync disk changes to Cloudron now" hidden>Sync</button>
-      <button type="button" id="btn-upload" class="bar-btn bar-btn-icon" title="Upload files into ~/Downloads (or drag &amp; drop onto desktop)" hidden>Upload</button>
-      <input type="file" id="file-upload-input" multiple hidden>
-      <button type="button" id="btn-fx" class="bar-btn bar-btn-icon" title="Toggle Hyprland animations &amp; blur" hidden>FX: Fast</button>
-      <button type="button" id="btn-shortcuts" class="bar-btn bar-btn-icon" title="Omarchy keyboard shortcuts &amp; Super key mapping" hidden>⌘ Keys</button>
-      <button type="button" id="btn-paste" class="bar-btn bar-btn-icon" title="Paste clipboard into desktop" hidden>Paste</button>
-      <button type="button" id="btn-copy" class="bar-btn bar-btn-icon" title="Copy desktop clipboard to browser" hidden>Copy</button>
-      <button type="button" id="btn-audio" class="bar-btn bar-btn-icon" title="Toggle desktop audio" hidden>Audio</button>
-      <button type="button" id="btn-release" class="bar-btn bar-btn-icon" title="Release stuck modifier keys" hidden>Reset</button>
-
-      <button type="button" id="probe" class="bar-btn" disabled>Check graphics</button>
-      <button type="button" id="terminal-toggle" class="bar-btn" aria-expanded="false" aria-controls="terminal-panel">Terminal</button>
-      <button type="button" id="btn-fullscreen" class="bar-btn bar-btn-icon" title="Fullscreen + capture Super/Alt/Ctrl shortcuts (hold Esc to exit)" aria-label="Fullscreen">⛶</button>
-    </div>
-  </header>
-
-  <main class="workspace">
-    <section id="display" class="stage" aria-label="Linux display">
-      <div class="drop-overlay" id="drop-overlay" hidden>
-        <div class="drop-card">
-          <strong>Drop files to upload</strong>
-          <span>Saved directly to <code>~/Downloads</code> inside Omarchy (max 25 MiB per file)</span>
-        </div>
-      </div>
-
-      <div class="stage-idle" id="stage-idle">
-        <div class="splash-card">
-          <div class="splash-emblem" aria-hidden="true">
-            <svg width="42" height="42" viewBox="0 0 48 48" fill="none">
-              <rect x="2" y="2" width="44" height="44" rx="10" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.35"/>
-              <path d="M15 12v24M15 24l12-12M21 21l13 15" stroke="currentColor" stroke-width="2.8" stroke-linecap="square"/>
-              <circle cx="35" cy="14" r="2.5" fill="var(--cyan)"/>
-            </svg>
-          </div>
-          <div class="splash-heading">
-            <p class="splash-kicker" id="splash-kicker">OMARCHY · WAYLAND · CLOUDRON OIDC</p>
-            <p id="display-message" class="splash-title">Arch Linux ARM · Omarchy 4.5</p>
-            <p class="splash-sub" id="splash-sub">Hyprland Wayland · SMP Multi-Core · Atomic Cloudron Sync · Drag &amp; Drop Files</p>
-          </div>
-
-          <div class="splash-actions" id="splash-actions">
-            <button type="button" id="splash-start" class="splash-cta" disabled>Launch Desktop</button>
-          </div>
-
-          <div class="boot-progress" id="boot-progress" hidden>
-            <div class="boot-steps" id="boot-steps">
-              <span class="boot-step" data-step="kernel">1. Kernel</span>
-              <span class="boot-step" data-step="storage">2. Storage &amp; Net</span>
-              <span class="boot-step" data-step="wayland">3. Hyprland</span>
-              <span class="boot-step" data-step="desktop">4. Omarchy</span>
-            </div>
-            <div class="boot-bar"><div class="boot-bar-fill" id="boot-bar-fill"></div></div>
-            <div class="boot-meta">
-              <span id="boot-step-label">Initializing…</span>
-              <span id="boot-timer" class="mono">0.0s</span>
-            </div>
-          </div>
-
-          <div class="shortcut-strip" id="shortcut-strip">
-            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd> Apps</span>
-            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>↵</kbd> Terminal</span>
-            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd> Close</span>
-            <span><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1–4</kbd> Workspaces</span>
-            <span><kbd>⛶</kbd> Fullscreen locks <kbd>Super</kbd></span>
-            <span><kbd>Ctrl</kbd>+<kbd>Esc</kbd> Leave canvas</span>
-          </div>
-        </div>
-      </div>
-
-      <canvas id="canvas" width="1024" height="640" tabindex="0" aria-label="Linux desktop. Press Control and Escape to leave the display." hidden></canvas>
-
-      <div class="hud-telemetry" id="hud-telemetry" hidden>
-        <span id="hud-res">1024×640</span>
-        <span class="hud-sep">·</span>
-        <span id="hud-fps">-- fps</span>
-        <span class="hud-sep">·</span>
-        <span id="hud-transport">WebGL2</span>
-        <span class="hud-sep" id="hud-net-sep" hidden>·</span>
-        <span id="hud-net" hidden>Wisp Net</span>
-        <span class="hud-sep" id="hud-lock-sep" hidden>·</span>
-        <span id="hud-lock" class="hud-lock-badge" hidden>⌨ Keys Locked</span>
-      </div>
-
-      <div class="floating-dock-zone" id="floating-dock-zone" hidden>
-        <nav class="floating-dock" id="omarchy-dock" aria-label="Omarchy desktop dock">
-          <button type="button" class="fdock-btn" data-app="launcher" title="Applications (Super+Space / Ctrl+Alt+Space)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
-            <span>Apps</span>
-          </button>
-          <button type="button" class="fdock-btn" data-app="terminal" title="Foot Terminal (Super+Return / Ctrl+Alt+Enter)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-            <span>Foot</span>
-          </button>
-          <button type="button" class="fdock-btn" data-app="files" title="Files (Super+Shift+F)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
-            <span>Files</span>
-          </button>
-          <button type="button" class="fdock-btn" data-app="browser" title="Omarchy Browser (Super+Shift+B)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><line x1="21.17" y1="8" x2="12" y2="8"/><line x1="3.95" y1="6.06" x2="8.54" y2="14"/><line x1="10.88" y1="21.94" x2="15.46" y2="14"/></svg>
-            <span>Web</span>
-          </button>
-          <button type="button" class="fdock-btn" data-app="editor" title="Neovim (Super+Shift+N)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-            <span>Nvim</span>
-          </button>
-          <button type="button" class="fdock-btn" data-app="monitor" title="System Monitor (Super+Shift+T)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-            <span>btop</span>
-          </button>
-          <button type="button" class="fdock-btn" data-app="office" title="LibreOffice (Super+Shift+O)">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-            <span>Office</span>
-          </button>
-
-          <div class="fdock-sep" aria-hidden="true"></div>
-
-          <div class="fdock-workspaces" aria-label="Hyprland workspaces">
-            <button type="button" class="fdock-ws" data-ws="1" title="Workspace 1 (Super+1)">1</button>
-            <button type="button" class="fdock-ws" data-ws="2" title="Workspace 2 (Super+2)">2</button>
-            <button type="button" class="fdock-ws" data-ws="3" title="Workspace 3 (Super+3)">3</button>
-            <button type="button" class="fdock-ws" data-ws="4" title="Workspace 4 (Super+4)">4</button>
-          </div>
-
-          <button type="button" class="fdock-btn fdock-close" data-app="close" title="Close active window (Super+W / Alt+F4)">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-            <span>Close</span>
-          </button>
-
-          <div class="fdock-sep" aria-hidden="true"></div>
-
-          <button type="button" class="fdock-btn fdock-super" id="dock-super" aria-pressed="false" title="Sticky Super key: click, then press any key (e.g. Space, Enter, W, 1–4)">
-            <span>❖ Super</span>
-          </button>
-          <button type="button" class="fdock-btn" id="dock-shortcuts" title="Keyboard shortcuts &amp; Super key settings">
-            <span>⌘</span>
-          </button>
-          <button type="button" class="fdock-btn" id="dock-fullscreen" title="Fullscreen + capture real Super/Alt/Ctrl keys">
-            <span>⛶</span>
-          </button>
-          <button type="button" class="fdock-btn fdock-pin" id="dock-autohide" aria-pressed="false" title="Toggle dock auto-hide">
-            <span>⌄</span>
-          </button>
-        </nav>
-      </div>
-
-      <div class="shortcuts-popover" id="shortcuts-popover" role="dialog" aria-label="Omarchy keyboard shortcuts" hidden>
-        <div class="sp-header">
-          <strong>Omarchy Shortcuts &amp; Keyboard Capture</strong>
-          <button type="button" class="bar-btn bar-btn-icon" id="sp-close" aria-label="Close shortcuts">✕</button>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>KernDesk · Omarchy 4.6</title>
+    <link rel="icon" type="image/png" href="/logo.png" />
+  </head>
+  <body>
+    <div id="app" class="app">
+      <!-- Slim Collapsible Workspace Bar (shown when signed in) -->
+      <header id="topbar" class="topbar" hidden>
+        <div class="topbar-left">
+          <span class="brand-mark" aria-hidden="true">◉</span>
+          <span class="brand-title">KernDesk</span>
+          <span id="version-badge" class="pill pill-accent">Omarchy 4.6</span>
+          <span id="status-pill" class="pill status-pill" data-state="stopped">
+            <span class="status-dot"></span>
+            <span id="status-label">Connecting…</span>
+          </span>
         </div>
 
-        <div class="sp-settings">
-          <label class="sp-row">
-            <span>Windowed Super key:</span>
-            <select id="super-alias-select" class="bar-select bar-select-compact">
-              <option value="ctrl-alt">Ctrl+Alt → Super (CH/DE safe)</option>
-              <option value="alt-left">Left Alt → Super</option>
-              <option value="native">Native Super only</option>
+        <div class="topbar-right">
+          <label class="control-group" title="Switch Omarchy 4.6 theme live">
+            <span class="control-label">Theme</span>
+            <select id="theme-select" class="select" aria-label="Omarchy theme"></select>
+          </label>
+
+          <label class="control-group" title="Switch Wayland compositor">
+            <span class="control-label">WM</span>
+            <select id="compositor-select" class="select" aria-label="Wayland compositor">
+              <option value="auto">Auto</option>
+              <option value="labwc">Studio (labwc)</option>
+              <option value="hyprland">Hyprland</option>
             </select>
           </label>
-          <div class="sp-row">
-            <span id="sp-lock-hint">Fullscreen captures real <kbd>Super</kbd>, <kbd>Alt+Tab</kbd>, <kbd>Ctrl+W</kbd></span>
-            <button type="button" id="sp-fullscreen-btn" class="bar-btn bar-btn-primary">Fullscreen + Lock Keys</button>
+
+          <button id="fullscreen-btn" class="btn btn-ghost" type="button" title="Fullscreen &amp; Keyboard Lock">
+            Fullscreen
+          </button>
+          <button id="restart-btn" class="btn btn-ghost" type="button" title="Restart desktop session">
+            Restart
+          </button>
+          <button id="stop-btn" class="btn btn-ghost btn-danger" type="button" title="Stop session to free RAM">
+            Stop
+          </button>
+          <button id="hide-bar-btn" class="btn btn-ghost btn-icon" type="button" title="Hide top bar (edge-to-edge)">
+            ▲
+          </button>
+
+          <div id="user-area" class="user-area">
+            <span id="user-name" class="user-name"></span>
+            <form id="logout-form" method="post" action="/auth/logout" hidden>
+              <button class="btn btn-ghost" type="submit">Sign out</button>
+            </form>
           </div>
         </div>
+      </header>
 
-        <div class="sp-grid">
-          <button type="button" class="sp-item" data-chord="super+space"><span>App Launcher</span><kbd>Super+Space</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+enter"><span>Terminal (Foot)</span><kbd>Super+↵</kbd></button>
-          <button type="button" class="sp-item" data-app="close"><span>Close Window</span><kbd>Super+W / Alt+F4</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+f"><span>Fullscreen Window</span><kbd>Super+F</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+v"><span>Toggle Floating</span><kbd>Super+V</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+1"><span>Workspace 1</span><kbd>Super+1</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+2"><span>Workspace 2</span><kbd>Super+2</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+3"><span>Workspace 3</span><kbd>Super+3</kbd></button>
-          <button type="button" class="sp-item" data-chord="super+4"><span>Workspace 4</span><kbd>Super+4</kbd></button>
-          <button type="button" class="sp-item" data-app="files"><span>Files (Nautilus)</span><kbd>Super+Shift+F</kbd></button>
-          <button type="button" class="sp-item" data-app="browser"><span>Browser</span><kbd>Super+Shift+B</kbd></button>
-          <button type="button" class="sp-item" data-app="editor"><span>Neovim</span><kbd>Super+Shift+N</kbd></button>
-          <button type="button" class="sp-item" data-app="monitor"><span>System Monitor</span><kbd>Super+Shift+T</kbd></button>
-          <button type="button" class="sp-item" data-app="office"><span>LibreOffice</span><kbd>Super+Shift+O</kbd></button>
-          <button type="button" class="sp-item" data-app="wallpaper"><span>Next Wallpaper</span><kbd>Super+Ctrl+Space</kbd></button>
-        </div>
-      </div>
-    </section>
+      <!-- Tiny reveal tab when topbar is hidden -->
+      <button id="show-bar-btn" class="show-bar-tab" type="button" hidden title="Show KernDesk bar">
+        ▼ KernDesk
+      </button>
 
-    <section id="terminal-panel" class="drawer" aria-label="Guest terminal and startup log" hidden>
-      <div class="drawer-header">
-        <span class="drawer-title">Guest Console &amp; Logs</span>
-        <span class="drawer-hint">Interactive shell &amp; startup output · Press <kbd>Ctrl</kbd>+<kbd>Esc</kbd> to return focus from desktop</span>
-      </div>
-      <div id="terminal" class="drawer-terminal"></div>
-    </section>
-  </main>
+      <!-- Full-bleed Desktop Stage -->
+      <main id="stage" class="stage">
+        <iframe
+          id="desktop-frame"
+          class="desktop-frame"
+          title="Omarchy 4.6 Native Desktop"
+          allow="clipboard-read; clipboard-write; autoplay; fullscreen; pointer-lock"
+          allowfullscreen
+          hidden
+        ></iframe>
 
-  <div id="toast-host" class="toast-host" aria-live="polite"></div>
-  <script type="module" src="/src/web/main.ts"></script>
-</body>
+        <!-- Sign-in / Booting / Stopped Overlay -->
+        <section id="overlay" class="overlay" aria-live="polite">
+          <div class="card">
+            <div class="card-header">
+              <div class="logo-orb" aria-hidden="true">◉</div>
+              <div>
+                <h1 class="card-title">KernDesk <span class="muted">· Omarchy 4.6</span></h1>
+                <p id="overlay-subtitle" class="card-subtitle">
+                  Native x86_64 Arch Linux &amp; Omarchy desktop streamed at 60 FPS via Selkies WebCodecs.
+                </p>
+              </div>
+            </div>
+
+            <!-- Sign-in Panel -->
+            <div id="auth-panel" class="panel" hidden>
+              <div class="feature-grid">
+                <div class="feature">
+                  <strong>60 FPS Native Speed</strong>
+                  <span>Real x86_64 Arch + Omarchy 4.6 with hardware WebCodecs &amp; zero-lag browser cursor.</span>
+                </div>
+                <div class="feature">
+                  <strong>Per-User Isolation</strong>
+                  <span>Dedicated Linux UID, private Wayland compositor, and private home directory per Cloudron user.</span>
+                </div>
+                <div class="feature">
+                  <strong>Native Cloudron Backups</strong>
+                  <span>All your files, dotfiles, and themes live in Cloudron storage and back up automatically.</span>
+                </div>
+                <div class="feature">
+                  <strong>Safari, Chrome &amp; iPad Ready</strong>
+                  <span>Streams over HTTPS WebSockets with two-way clipboard, Opus audio, and file transfer.</span>
+                </div>
+              </div>
+              <div class="actions">
+                <a class="btn btn-primary btn-lg" href="/auth/login">Sign in with Cloudron</a>
+              </div>
+            </div>
+
+            <!-- Booting Panel -->
+            <div id="boot-panel" class="panel" hidden>
+              <div class="spinner-row">
+                <span class="spinner" aria-hidden="true"></span>
+                <span id="boot-message">Starting your isolated Omarchy 4.6 desktop…</span>
+              </div>
+              <p class="hint">
+                First launch seeds your private Omarchy 4.6 home directory and typically takes 2–4 seconds.
+              </p>
+            </div>
+
+            <!-- Stopped / Launch Panel -->
+            <div id="launch-panel" class="panel" hidden>
+              <div id="error-banner" class="error-banner" hidden></div>
+
+              <div class="launcher-options">
+                <label class="field">
+                  <span>Compositor</span>
+                  <select id="launch-compositor" class="select select-lg">
+                    <option value="auto">Auto (Best for this server)</option>
+                    <option value="labwc">Omarchy 4.6 Studio (labwc · 60 FPS CPU-friendly)</option>
+                    <option value="hyprland">Omarchy 4.6 Tiling (Hyprland + Quickshell)</option>
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Theme</span>
+                  <select id="launch-theme" class="select select-lg"></select>
+                </label>
+              </div>
+
+              <div class="actions">
+                <button id="launch-btn" class="btn btn-primary btn-lg" type="button">
+                  Launch Omarchy 4.6 Desktop
+                </button>
+              </div>
+
+              <p class="hint">
+                Shortcuts: <kbd>Super+Space</kbd> Apps · <kbd>Super+Return</kbd> Terminal ·
+                <kbd>Super+Shift+F</kbd> Folio Files · <kbd>Super+Shift+B</kbd> Chromium ·
+                <kbd>Super+Q</kbd> Close window
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/src/web/main.ts"></script>
+  </body>
 </html>

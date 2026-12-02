@@ -1,52 +1,25 @@
-import { fileURLToPath } from "node:url";
-import { access, mkdir } from "node:fs/promises";
-import { resolve } from "node:path";
+import http from "node:http";
 import { createApp } from "./app.js";
-import { cloudronConfig } from "./auth.js";
-import { backupControl, cloudronLive } from "./cloudron-backup.js";
-import { legacyImage, ManagedDisks, managedImage } from "./managed-disks.js";
-import { SafeWispServer } from "./safe-wisp.js";
 
-const webRoot = fileURLToPath(new URL("../web", import.meta.url));
-const config = cloudronConfig(process.env);
-const localMode = process.env.KERNDESK_LOCAL === "1";
-const cloudron = process.env.CLOUDRON === "1";
-const dataRoot = cloudron ? cloudronLive : process.env.KERNDESK_DATA_DIR ?? (config ? "/app/data/kerndesk" : undefined);
-if (cloudron && !config) throw new Error("Cloudron OIDC is required.");
-const preferredImage = resolve(webRoot, "distros", managedImage);
-const available = await access(preferredImage).then(() => true, () => false);
-const image = !available && localMode ? resolve(webRoot, "distros", legacyImage) : preferredImage;
-if (localMode && !available) {
-  await access(resolve(webRoot, "distros", "debian.erofs"));
-}
-if (cloudron) {
-  await access(image).catch(() => {
-    throw new Error("Build the KernDesk with-omarchy image before deploying managed desktops to Cloudron.");
-  });
-}
+const host = process.env.HOST || (process.env.CLOUDRON === "1" ? "0.0.0.0" : "127.0.0.1");
+const port = Number.parseInt(process.env.PORT || "3000", 10) || 3000;
 
-const wisp = new SafeWispServer({
-  allowPrivateNetwork: process.env.KERNDESK_ALLOW_PRIVATE_NETWORK === "1",
-  log: line => console.log(line),
+const { app, handleUpgrade, stopReaper } = createApp();
+const server = http.createServer(app);
+
+server.on("upgrade", (req, socket, head) => {
+  void handleUpgrade(req, socket, head);
 });
-await wisp.start();
 
-const disks = dataRoot ? new ManagedDisks({ root: resolve(dataRoot), image }) : undefined;
-if (disks) await mkdir(disks.options.root, { recursive: true, mode: 0o700 });
-const control = cloudron && disks ? await backupControl(disks) : undefined;
-const port = Number(process.env.PORT ?? 3000);
-const host = process.env.HOST ?? (config ? "0.0.0.0" : "127.0.0.1");
-const app = createApp({ webRoot, localMode, config, disks, wisp });
-const server = app.listen(port, host, () => console.log(`KernDesk listening on ${host}:${port}`));
-let closing = false;
-async function shutdown() {
-  if (closing) return;
-  closing = true;
-  server.close();
-  control?.close();
-  await disks?.close();
-  await wisp.close();
-  server.closeAllConnections();
-}
-process.on("SIGTERM", () => void shutdown());
-process.on("SIGINT", () => void shutdown());
+server.listen(port, host, () => {
+  console.log(`[kerndesk] Native Omarchy + Selkies gateway listening on http://${host}:${port}`);
+});
+
+const shutdown = () => {
+  stopReaper();
+  server.close(() => process.exit(0));
+  setTimeout(() => process.exit(0), 3000).unref();
+};
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);

@@ -1,44 +1,165 @@
-FROM debian:trixie-slim AS omarchy-builder
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl desktop-file-utils erofs-utils fakeroot gnupg gtk-update-icon-cache libglib2.0-bin pacman-package-manager shared-mime-info systemd webp xz-utils zstd \
-    && rm -r /var/lib/apt/lists
-WORKDIR /build
-COPY scripts/build-omarchy.sh scripts/omarchy-packages.lock scripts/omarchy-disabled-build-hooks.txt ./scripts/
-COPY src/guest/omarchy ./src/guest/omarchy
-RUN bash scripts/build-omarchy.sh /out/omarchy-4.5.0-3-desktop.erofs
+# syntax=docker/dockerfile:1
 
-FROM scratch AS omarchy-image
-COPY --from=omarchy-builder /out/ /
-
-FROM node:24-bookworm-slim AS build
+FROM node:24-bookworm-slim AS builder
 WORKDIR /app/code
+
 COPY package.json package-lock.json ./
 RUN npm ci
-COPY index.html tsconfig.json tsconfig.server.json vite.config.ts ./
-COPY scripts ./scripts
+
+COPY tsconfig.json tsconfig.server.json vite.config.ts index.html logo.png ./
 COPY src ./src
+COPY scripts/cloudron-versions.mjs ./scripts/cloudron-versions.mjs
+
+RUN mkdir -p public && cp logo.png public/logo.png
 RUN npm run build && npm prune --omit=dev
-COPY LICENSE THIRD-PARTY.md ./
-COPY docs/unkernel-third-party.md ./docs/
 
-FROM build AS debian-distro
-RUN node scripts/fetch-distro.mjs
+FROM ghcr.io/linuxserver/baseimage-selkies:arch AS with-omarchy
 
-FROM cloudron/base:6.0.1 AS app
+ARG OMARCHY_CHANNEL=rc
+ENV OMARCHY_CHANNEL=${OMARCHY_CHANNEL} \
+    NODE_ENV=production \
+    PORT=3000 \
+    HOST=0.0.0.0 \
+    SELKIES_WEB_ROOT=/usr/share/selkies/web
+
+# 1. Pin pacman to Omarchy's official Arch mirror snapshot + [omarchy] repository
+#    and mask limine/mkinitcpio boot hooks that cannot run inside containers.
+RUN set -euo pipefail; \
+    inherited=$(grep -E '^NoExtract' /etc/pacman.conf || true); \
+    case "${OMARCHY_CHANNEL}" in \
+      stable) mirror=stable-mirror.omarchy.org ;; \
+      edge)   mirror=mirror.omarchy.org ;; \
+      rc)     mirror=rc-mirror.omarchy.org ;; \
+      *) echo "Unsupported OMARCHY_CHANNEL=${OMARCHY_CHANNEL}" >&2; exit 1 ;; \
+    esac; \
+    cat > /etc/pacman.conf <<PACMANCONF
+[options]
+HoldPkg = pacman glibc
+Architecture = auto
+CheckSpace
+ParallelDownloads = 5
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
+
+NoExtract = usr/share/libalpm/hooks/80-limine-efi-deploy.hook
+NoExtract = usr/share/libalpm/hooks/10-limine-snapper-lock.hook
+NoExtract = usr/share/libalpm/hooks/60-limine-mkinitcpio-remove-pre.hook
+NoExtract = usr/share/libalpm/hooks/90-limine-mkinitcpio-remove-post.hook
+NoExtract = etc/pacman.d/hooks/90-mkinitcpio-install.hook
+NoExtract = etc/pacman.conf
+${inherited}
+
+[core]
+Server = https://${mirror}/\$repo/os/\$arch
+
+[extra]
+Server = https://${mirror}/\$repo/os/\$arch
+
+[multilib]
+Server = https://${mirror}/\$repo/os/\$arch
+
+[omarchy]
+SigLevel = Optional TrustAll
+Server = https://pkgs.omarchy.org/${OMARCHY_CHANNEL}/\$arch
+PACMANCONF
+    pacman-key --init; \
+    pacman-key --populate archlinux; \
+    (pacman-key --keyserver hkps://keyserver.ubuntu.com --recv-keys 40DFB630FF42BCFFB047046CF0134EE680CAC571 \
+      && pacman-key --lsign-key 40DFB630FF42BCFFB047046CF0134EE680CAC571) || true; \
+    pacman -Syy --noconfirm; \
+    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syuu --noconfirm
+
+# 2. Install Omarchy 4.6 runtime, Hyprland, Quickshell, Waybar, native Omarchy apps, Chromium & Node 24+
+RUN set -euo pipefail; \
+    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed \
+      omarchy \
+      omarchy-settings \
+      nodejs \
+      waybar \
+      swaybg \
+      fuzzel \
+      mako \
+      cliphist \
+      grim \
+      slurp \
+      chromium \
+      foot \
+      neovim \
+      btop \
+      fastfetch \
+      lazygit \
+      bat \
+      eza \
+      fd \
+      fzf \
+      ripgrep \
+      gum \
+      jq \
+      git \
+      socat \
+      inotify-tools \
+      xdg-user-dirs \
+      unzip \
+      zip \
+      ttf-jetbrains-mono-nerd \
+      papirus-icon-theme \
+      adwaita-icon-theme; \
+    for pkg in folio omaview omawrite omacalc omarchy-nvim omarchy-hyprland-titlebars; do \
+      OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed "${pkg}" || echo "Optional package ${pkg} unavailable in ${OMARCHY_CHANNEL}, skipping"; \
+    done; \
+    node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 24) { console.error("Node >= 24 required, got", process.versions.node); process.exit(1); } console.log("Node OK:", process.versions.node);'; \
+    /lsiopy/bin/python -c 'import selkies, pixelflux, pcmflux; print("Selkies OK:", getattr(selkies, "__version__", "installed"))'; \
+    test -f /usr/share/omarchy/version && echo "Omarchy version: $(cat /usr/share/omarchy/version)"; \
+    rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* /tmp/*
+
+# 3. Pre-create the unprivileged `cloudron` gateway user and 256 isolated desktop pool users
+#    (`omabox000`..`omabox255`, UID/GID 2000..2255) at build time so Cloudron's --read-only
+#    root filesystem requires zero runtime mutations to /etc/passwd or /etc/group.
+RUN set -euo pipefail; \
+    rm -f /etc/sudoers.d/abc; \
+    if ! getent group cloudron >/dev/null; then groupadd --system cloudron; fi; \
+    if ! id -u cloudron >/dev/null 2>&1; then \
+      useradd --system --gid cloudron --home-dir /app/data --shell /usr/bin/nologin cloudron; \
+    fi; \
+    for i in $(seq -w 0 255); do \
+      uid=$((2000 + 10#$i)); \
+      user="omabox${i}"; \
+      groupadd --gid "${uid}" "${user}"; \
+      useradd --uid "${uid}" --gid "${uid}" --no-create-home \
+        --home-dir "/app/data/users/${user}" \
+        --shell /usr/bin/bash "${user}"; \
+      passwd -l "${user}" >/dev/null 2>&1 || true; \
+    done
+
+# 4. Prepare static Selkies web dashboard at /usr/share/selkies/web (read-only safe)
+RUN set -euo pipefail; \
+    rm -rf /usr/share/selkies/web; \
+    cp -a /usr/share/selkies/selkies-dashboard /usr/share/selkies/web
+
 WORKDIR /app/code
-ENV NODE_ENV=production PORT=3000
-COPY --from=build /usr/local/bin/node /usr/local/bin/node
-COPY --from=build --chown=cloudron:cloudron /app/code/package.json /app/code/LICENSE /app/code/THIRD-PARTY.md ./
-COPY --from=build --chown=cloudron:cloudron /app/code/dist ./dist
-COPY --from=build --chown=cloudron:cloudron /app/code/node_modules ./node_modules
-COPY --from=build --chown=cloudron:cloudron /app/code/docs ./docs
-COPY --from=build /app/code/src/guest/omarchy/desktop.sh ./src/guest/omarchy/desktop.sh
-COPY --from=build /app/code/scripts/cloudron-start.sh ./scripts/cloudron-start.sh
+COPY --from=builder /app/code/package.json ./
+COPY --from=builder /app/code/node_modules ./node_modules
+COPY --from=builder /app/code/dist ./dist
+COPY logo.png /usr/share/selkies/web/icon.png
+COPY logo.png /usr/share/selkies/web/favicon.ico
+COPY scripts/cloudron-start.sh /app/code/scripts/cloudron-start.sh
+COPY scripts/kerndesk-user-session.sh /usr/local/bin/kerndesk-user-session.sh
+COPY scripts/kerndesk-labwc-autostart.sh /usr/local/bin/kerndesk-labwc-autostart.sh
+COPY scripts/kerndesk-apply-theme.sh /usr/local/bin/kerndesk-apply-theme.sh
+COPY scripts/kerndesk-chromium.sh /usr/local/bin/chromium
+COPY container/skel /usr/share/kerndesk/skel
+
+RUN chmod 0755 \
+    /app/code/scripts/cloudron-start.sh \
+    /usr/local/bin/kerndesk-user-session.sh \
+    /usr/local/bin/kerndesk-labwc-autostart.sh \
+    /usr/local/bin/kerndesk-apply-theme.sh \
+    /usr/local/bin/chromium \
+  && mkdir -p /app/data /run/kerndesk \
+  && chown -R root:root /app/code /usr/share/kerndesk
+
+# Override LinuxServer's s6-overlay entrypoint so Cloudron runs our privilege-separated
+# spawner daemon + unprivileged cloudron OIDC gateway cleanly on a --read-only rootfs.
+ENTRYPOINT []
 EXPOSE 3000
-CMD ["/bin/sh", "/app/code/scripts/cloudron-start.sh"]
-
-FROM app AS with-omarchy
-COPY --from=omarchy-image --chown=cloudron:cloudron /omarchy-4.5.0-3-desktop.erofs ./dist/web/distros/
-
-FROM app AS default
-COPY --from=debian-distro --chown=cloudron:cloudron /app/code/public/distros/debian.erofs ./dist/web/distros/
+CMD ["/app/code/scripts/cloudron-start.sh"]

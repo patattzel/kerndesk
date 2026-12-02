@@ -2,6 +2,13 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.2.0] - 2026-12-02
+
+- **Native x86_64 Arch Linux + Omarchy 4.6 (RC) + Selkies 2.2 Architecture:** Replaces WebAssembly ARM64 CPU emulation (Unkernel) with real native x86_64 Arch Linux & **Omarchy 4.6 (`rc` channel)** streamed at **60 FPS** via **Selkies 2.2 (`pixelflux` headless Wayland compositor + WebCodecs H.264/VP9 over HTTPS WebSockets + zero-lag browser CSS cursors + Opus audio + two-way clipboard + file manager)**. Works smoothly in Safari, Chrome, Firefox, and iPadOS with near-instant app launches and zero CPU emulation overhead.
+- **Omarchy 4.6 Native Apps & Live Themes:** Ships official `omarchy` and `omarchy-settings` packages from Omarchy's pinned RC snapshot (`rc-mirror.omarchy.org` + `pkgs.omarchy.org/rc`), including **Folio** file manager, **Omaview** media viewer, **Omawrite** Markdown editor, **Omacalc**, **Foot**, **Fuzzel**, **Neovim**, **btop**, **lazygit**, **Chromium** (Wayland-native container wrapper), **Waybar**, **Hyprland**, **Quickshell**, and 24+ live-switchable Omarchy themes.
+- **Dual Wayland Compositor Support:** Defaults on CPU-only Cloudron VPSes to **Omarchy 4.6 Studio (`labwc` + `pixman` 60 FPS + Omarchy Waybar & window close/maximize controls)** for minimal CPU usage and crisp website-like responsiveness, with one-click switching to **Omarchy 4.6 Tiling (`Hyprland` + `Quickshell`)** and automatic fallback if nested Hyprland cannot initialize.
+- **Privilege-Separated Multi-User Isolation & 100% Native Cloudron Backups:** Each authenticated Cloudron OIDC user (`sha256([iss, sub])`) gets a persistent isolated Linux account (`omabox000`–`omabox255`, UID/GID `2000`–`2255`), a `chmod 700` home directory under `/app/data/users/`, private `XDG_RUNTIME_DIR`, private D-Bus & PulseAudio, `--no-new-privs` via `setpriv`, and a kernel-DAC-isolated Selkies Unix domain socket (`02750 <uid>:cloudron`). Cloudron backs up and restores `/app/data` natively with no custom disk images or sync hooks, and automatic idle reaping reclaims RAM after 20 minutes of inactivity.
+
 ## [0.1.4] - 2026-12-02
 
 - **Pure Client-Side Unkernel Architecture (Removed `KERNDESK_EXECUTION=cloudron`):** Removed the server-side ARM64-in-WASM / CPU `llvmpipe` hosted VM engine, WebSocket display streamer (`/ws/desktop/display`), legacy unatomic `/api/desktop/disk` routes, and warm-reconnect UI (~1,750 lines removed). Every Omarchy session now runs directly on the user's device via hardware-accelerated WebGL2 while Cloudron stays a fast, multi-user backend for OIDC SSO, lease-fenced `HttpDisk` storage, atomic staged delta sync, Cloudron backups, and the SSRF-safe Wisp relay.

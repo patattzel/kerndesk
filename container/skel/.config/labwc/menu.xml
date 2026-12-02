@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_menu>
+  <menu id="root-menu" label="Omarchy 4.6">
+    <item label="Apps Launcher (Super+Space)">
+      <action name="Execute" command="fuzzel" />
+    </item>
+    <separator />
+    <item label="Terminal (Foot)">
+      <action name="Execute" command="foot" />
+    </item>
+    <item label="Files (Folio)">
+      <action name="Execute" command="sh -c 'command -v folio >/dev/null && exec folio || exec foot'" />
+    </item>
+    <item label="Browser (Chromium)">
+      <action name="Execute" command="chromium" />
+    </item>
+    <item label="Markdown (Omawrite)">
+      <action name="Execute" command="sh -c 'command -v omawrite >/dev/null && exec omawrite || exec foot -e nvim'" />
+    </item>
+    <item label="Media Viewer (Omaview)">
+      <action name="Execute" command="sh -c 'command -v omaview >/dev/null && exec omaview || exec foot'" />
+    </item>
+    <item label="Calculator (Omacalc)">
+      <action name="Execute" command="sh -c 'command -v omacalc >/dev/null && exec omacalc || exec foot -e python3'" />
+    </item>
+    <separator />
+    <item label="Editor (Neovim)">
+      <action name="Execute" command="foot -e nvim" />
+    </item>
+    <item label="System Monitor (btop)">
+      <action name="Execute" command="foot -e btop" />
+    </item>
+    <item label="Git UI (lazygit)">
+      <action name="Execute" command="foot -e lazygit" />
+    </item>
+    <separator />
+    <item label="Reconfigure Desktop">
+      <action name="Reconfigure" />
+    </item>
+  </menu>
+</openbox_menu>

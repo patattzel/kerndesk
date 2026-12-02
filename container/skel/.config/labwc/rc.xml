@@ -1,0 +1,89 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <core>
+    <decoration>server</decoration>
+    <gap>8</gap>
+  </core>
+
+  <theme>
+    <name>omarchy</name>
+    <cornerRadius>8</cornerRadius>
+    <font name="JetBrainsMono Nerd Font" size="10" />
+  </theme>
+
+  <desktops number="4">
+    <names>
+      <name>1</name>
+      <name>2</name>
+      <name>3</name>
+      <name>4</name>
+    </names>
+  </desktops>
+
+  <focus>
+    <followMouse>no</followMouse>
+    <raiseOnFocus>yes</raiseOnFocus>
+  </focus>
+
+  <windowSwitcher show="yes" preview="yes" outlines="yes" />
+
+  <keyboard>
+    <default />
+    <!-- Omarchy-style application shortcuts -->
+    <keybind key="W-Return">
+      <action name="Execute" command="foot" />
+    </keybind>
+    <keybind key="W-space">
+      <action name="Execute" command="fuzzel" />
+    </keybind>
+    <keybind key="A-space">
+      <action name="Execute" command="fuzzel" />
+    </keybind>
+    <keybind key="W-S-f">
+      <action name="Execute" command="sh -c 'command -v folio >/dev/null && exec folio || exec foot -e bash'" />
+    </keybind>
+    <keybind key="W-e">
+      <action name="Execute" command="sh -c 'command -v folio >/dev/null && exec folio || exec foot -e bash'" />
+    </keybind>
+    <keybind key="W-S-b">
+      <action name="Execute" command="chromium" />
+    </keybind>
+    <keybind key="W-S-n">
+      <action name="Execute" command="foot -e nvim" />
+    </keybind>
+    <keybind key="W-S-t">
+      <action name="Execute" command="foot -e btop" />
+    </keybind>
+
+    <!-- Window close / tile / maximize -->
+    <keybind key="W-q"><action name="Close" /></keybind>
+    <keybind key="W-w"><action name="Close" /></keybind>
+    <keybind key="A-F4"><action name="Close" /></keybind>
+    <keybind key="W-f"><action name="ToggleFullscreen" /></keybind>
+    <keybind key="W-m"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
+    <keybind key="A-Tab"><action name="NextWindow" /></keybind>
+    <keybind key="A-S-Tab"><action name="PreviousWindow" /></keybind>
+
+    <!-- Workspaces -->
+    <keybind key="W-1"><action name="GoToDesktop" to="1" /></keybind>
+    <keybind key="W-2"><action name="GoToDesktop" to="2" /></keybind>
+    <keybind key="W-3"><action name="GoToDesktop" to="3" /></keybind>
+    <keybind key="W-4"><action name="GoToDesktop" to="4" /></keybind>
+    <keybind key="W-S-1"><action name="SendToDesktop" to="1" follow="yes" /></keybind>
+    <keybind key="W-S-2"><action name="SendToDesktop" to="2" follow="yes" /></keybind>
+    <keybind key="W-S-3"><action name="SendToDesktop" to="3" follow="yes" /></keybind>
+    <keybind key="W-S-4"><action name="SendToDesktop" to="4" follow="yes" /></keybind>
+  </keyboard>
+
+  <mouse>
+    <default />
+    <context name="Root">
+      <mousebind button="Right" action="Press">
+        <action name="ShowMenu" menu="root-menu" />
+      </mousebind>
+    </context>
+  </mouse>
+</labwc_config>
