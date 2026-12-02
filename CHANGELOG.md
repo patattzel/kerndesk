@@ -2,6 +2,11 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.2.1] - 2026-12-02
+
+- **Fix Nested Wayland Compositor Startup on Cloudron (`labwc` seat/DRM error):** Explicitly force `WLR_BACKENDS=wayland`, `WLR_RENDERER=pixman`, `WLR_RENDERER_ALLOW_SOFTWARE=1`, `WLR_NO_HARDWARE_CURSORS=1`, and `unset DISPLAY` in `kerndesk-user-session.sh`, default `auto` mode to `labwc` (never attempting DRM/libseat/video/input group access on Cloudron hosts with `/dev/dri`), and probe `wayland-1` with a real Unix-socket connect before starting the nested compositor.
+- **Stronger Live Container Smoke Tests:** CI and release workflows now wait 4 seconds after starting a session and assert inside the running `--read-only` container that `labwc`, `$XDG_RUNTIME_DIR/wayland-0`, and `waybar` all remain live and healthy.
+
 ## [0.2.0] - 2026-12-02
 
 - **Native x86_64 Arch Linux + Omarchy 4.6 (RC) + Selkies 2.2 Architecture:** Replaces WebAssembly ARM64 CPU emulation (Unkernel) with real native x86_64 Arch Linux & **Omarchy 4.6 (`rc` channel)** streamed at **60 FPS** via **Selkies 2.2 (`pixelflux` headless Wayland compositor + WebCodecs H.264/VP9 over HTTPS WebSockets + zero-lag browser CSS cursors + Opus audio + two-way clipboard + file manager)**. Works smoothly in Safari, Chrome, Firefox, and iPadOS with near-instant app launches and zero CPU emulation overhead.

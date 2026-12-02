@@ -15,6 +15,10 @@ export OMARCHY_PATH="/usr/share/omarchy"
 export PULSE_RUNTIME_PATH="${XDG_RUNTIME_DIR}/pulse"
 export PULSE_SERVER="unix:${PULSE_RUNTIME_PATH}/native"
 
+# Never inherit an X11 DISPLAY from the container image so wlroots/labwc always
+# chooses the nested Wayland backend on pixelflux's wayland-1 socket.
+unset DISPLAY
+
 mkdir -p "${XDG_RUNTIME_DIR}" "${TMPDIR}" "${PULSE_RUNTIME_PATH}" \
   "${XDG_CONFIG_HOME}" "${XDG_DATA_HOME}" "${XDG_CACHE_HOME}"
 
@@ -85,7 +89,7 @@ export FILE_MANAGER_PATH="${HOME}"
 SELKIES_PID=$!
 
 cleanup() {
-  for pid in "${DE_PID:-}" "${BAR_PID:-}" "${BG_PID:-}" "${MAKO_PID:-}" "${SELKIES_PID:-}" "${PA_PID:-}" "${DBUS_PID:-}"; do
+  for pid in "${DE_PID:-}" "${SELKIES_PID:-}" "${PA_PID:-}" "${DBUS_PID:-}"; do
     if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
       kill -TERM "${pid}" 2>/dev/null || true
     fi
@@ -94,10 +98,14 @@ cleanup() {
 }
 trap cleanup TERM INT EXIT
 
-# Wait for pixelflux's headless Wayland compositor socket (wayland-1) to appear.
+# Wait until pixelflux's headless Wayland compositor socket (wayland-1) is actually
+# accepting client connections (not just bound on disk).
 WAYLAND_PARENT="wayland-1"
+WAYLAND_SOCK="${XDG_RUNTIME_DIR}/${WAYLAND_PARENT}"
+WAYLAND_READY=0
 for _ in $(seq 1 100); do
-  if [ -S "${XDG_RUNTIME_DIR}/${WAYLAND_PARENT}" ]; then
+  if [ -S "${WAYLAND_SOCK}" ] && /lsiopy/bin/python -c "import socket, sys; s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(0.2); s.connect(sys.argv[1]); s.close()" "${WAYLAND_SOCK}" 2>/dev/null; then
+    WAYLAND_READY=1
     break
   fi
   if ! kill -0 "${SELKIES_PID}" 2>/dev/null; then
@@ -107,8 +115,8 @@ for _ in $(seq 1 100); do
   sleep 0.15
 done
 
-if [ ! -S "${XDG_RUNTIME_DIR}/${WAYLAND_PARENT}" ]; then
-  echo "[kerndesk-session] Timed out waiting for ${XDG_RUNTIME_DIR}/${WAYLAND_PARENT}" >&2
+if [ "${WAYLAND_READY}" != "1" ]; then
+  echo "[kerndesk-session] Timed out waiting for ${WAYLAND_SOCK} to accept connections." >&2
   exit 1
 fi
 
@@ -118,22 +126,12 @@ if [ -x /usr/local/bin/kerndesk-apply-theme.sh ]; then
   /usr/local/bin/kerndesk-apply-theme.sh "${THEME}" --no-reload >/dev/null 2>&1 || true
 fi
 
-# Determine whether a hardware GPU render node is available.
-HAS_GPU=0
-for node in /dev/dri/renderD*; do
-  if [ -c "${node}" ] && [ -r "${node}" ] && [ -w "${node}" ]; then
-    HAS_GPU=1
-    break
-  fi
-done
-
+# Default `auto` to labwc (Omarchy 4.6 Studio: nested Wayland + pixman 60 FPS) so it
+# never touches DRM/libseat/video groups on any Cloudron VPS. Users can explicitly
+# select `hyprland` from the KernDesk top bar.
 COMPOSITOR="${KERNDESK_COMPOSITOR:-auto}"
 if [ "${COMPOSITOR}" = "auto" ]; then
-  if [ "${HAS_GPU}" = "1" ]; then
-    COMPOSITOR="hyprland"
-  else
-    COMPOSITOR="labwc"
-  fi
+  COMPOSITOR="labwc"
 fi
 
 export XCURSOR_THEME="Adwaita"
@@ -149,12 +147,16 @@ export XDG_SESSION_TYPE=wayland
 
 launch_labwc() {
   echo "labwc" > "${XDG_RUNTIME_DIR}/active-compositor"
+  unset DISPLAY
   export XDG_CURRENT_DESKTOP="labwc:wlroots"
   export WAYLAND_DISPLAY="${WAYLAND_PARENT}"
-  if [ "${HAS_GPU}" = "0" ]; then
-    export WLR_RENDERER=pixman
-    export WLR_RENDERER_ALLOW_SOFTWARE=1
-  fi
+  # Force nested Wayland backend + software pixman renderer so labwc NEVER attempts
+  # DRM/libseat/input/video group access inside an unprivileged Cloudron container.
+  export WLR_BACKENDS=wayland
+  export WLR_RENDERER=pixman
+  export WLR_RENDERER_ALLOW_SOFTWARE=1
+  export WLR_NO_HARDWARE_CURSORS=1
+  export LIBGL_ALWAYS_SOFTWARE=1
 
   labwc -s /usr/local/bin/kerndesk-labwc-autostart.sh &
   DE_PID=$!
@@ -163,14 +165,15 @@ launch_labwc() {
 
 launch_hyprland() {
   echo "hyprland" > "${XDG_RUNTIME_DIR}/active-compositor"
+  unset DISPLAY
   export XDG_CURRENT_DESKTOP="Hyprland"
   export WAYLAND_DISPLAY="${WAYLAND_PARENT}"
   export AQ_BACKENDS=wayland
-  if [ "${HAS_GPU}" = "0" ]; then
-    export WLR_RENDERER_ALLOW_SOFTWARE=1
-    export LIBGL_ALWAYS_SOFTWARE=1
-    export GALLIUM_DRIVER=llvmpipe
-  fi
+  export WLR_BACKENDS=wayland
+  export WLR_RENDERER_ALLOW_SOFTWARE=1
+  export WLR_NO_HARDWARE_CURSORS=1
+  export LIBGL_ALWAYS_SOFTWARE=1
+  export GALLIUM_DRIVER=llvmpipe
 
   START_TS=$(date +%s)
   Hyprland &

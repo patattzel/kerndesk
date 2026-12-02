@@ -82,6 +82,19 @@ jobs:
           echo "Start: ${start}"
           echo "${start}" | grep -q '"state":"running"'
 
+          # Wait for nested labwc compositor + Waybar to settle and prove they stay alive!
+          sleep 4
+          status_after=$(curl -fsS http://127.0.0.1:4190/api/desktop/status)
+          echo "Status after 4s: ${status_after}"
+          echo "${status_after}" | grep -q '"state":"running"'
+          docker exec kerndesk-ci bash -c '
+            set -euo pipefail
+            pgrep -u omabox000 -x labwc >/dev/null
+            test -S /run/kerndesk/runtime/omabox000/wayland-0
+            pgrep -u omabox000 -x waybar >/dev/null
+            echo "Verified live labwc + wayland-0 + waybar inside --read-only container!"
+          '
+
           # Verify Selkies HTML5 client and reverse-proxied Selkies API respond through the DAC-isolated Unix socket
           desktop_html=$(curl -fsS http://127.0.0.1:4190/desktop/)
           echo "${desktop_html}" | grep -qi 'html'

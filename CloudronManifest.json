@@ -5,7 +5,7 @@
   "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
   "description": "file://DESCRIPTION.md",
   "changelog": "file://CHANGELOG.md",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "healthCheckPath": "/health",
   "httpPort": 3000,
   "manifestVersion": 2,

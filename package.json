@@ -1,6 +1,6 @@
 {
   "name": "kerndesk",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Multi-user native Arch Linux + Omarchy 4.6 desktops on Cloudron powered by Selkies 60 FPS WebCodecs",
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",

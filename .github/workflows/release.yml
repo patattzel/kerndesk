@@ -170,6 +170,18 @@ jobs:
           echo "Start: ${start}"
           echo "${start}" | grep -q '"state":"running"'
 
+          sleep 4
+          status_after=$(curl -fsS http://127.0.0.1:4191/api/desktop/status)
+          echo "Status after 4s: ${status_after}"
+          echo "${status_after}" | grep -q '"state":"running"'
+          docker exec kerndesk-release-smoke bash -c '
+            set -euo pipefail
+            pgrep -u omabox000 -x labwc >/dev/null
+            test -S /run/kerndesk/runtime/omabox000/wayland-0
+            pgrep -u omabox000 -x waybar >/dev/null
+            echo "Verified live labwc + wayland-0 + waybar inside --read-only container!"
+          '
+
           desktop_html=$(curl -fsS http://127.0.0.1:4191/desktop/)
           echo "${desktop_html}" | grep -qi 'html'
           selkies_status=$(curl -fsS http://127.0.0.1:4191/desktop/api/status)
