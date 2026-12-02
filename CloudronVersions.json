@@ -173,9 +173,9 @@
         "backupCommand": "gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js backup",
         "restoreCommand": "/usr/bin/install -d -o cloudron -g cloudron -m 700 /var/lib/kerndesk && gosu cloudron /usr/local/bin/node /app/code/dist/server/cloudron-backup.js restore",
         "minBoxVersion": "10.0.0",
-        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/7c22f958e158bd413808c4efd8c4fce6f84b2eb4/logo.png",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/054520c56e40fcbd4d35a8cb9c6798f71d99712e/logo.png",
         "mediaLinks": [
-          "https://raw.githubusercontent.com/patattzel/kerndesk/7c22f958e158bd413808c4efd8c4fce6f84b2eb4/logo.png"
+          "https://raw.githubusercontent.com/patattzel/kerndesk/054520c56e40fcbd4d35a8cb9c6798f71d99712e/logo.png"
         ],
         "addons": {
           "localstorage": {},
@@ -194,15 +194,15 @@
         "website": "https://github.com/patattzel/kerndesk",
         "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
         "forumUrl": "https://github.com/patattzel/kerndesk/issues",
-        "packageUrl": "https://github.com/patattzel/kerndesk/tree/7c22f958e158bd413808c4efd8c4fce6f84b2eb4",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/054520c56e40fcbd4d35a8cb9c6798f71d99712e",
         "packagerName": "patattzel",
         "packagerUrl": "https://github.com/patattzel",
         "contactEmail": "patattzel@users.noreply.github.com",
         "postInstallMessage": "Sign in with your Cloudron account and select **Launch Omarchy** to start your\npersonal Omarchy desktop in the browser with hardware-accelerated WebGL2. Your\npersistent 4 GiB disk is stored and backed up on Cloudron, with SSRF-safe\ninternet access enabled automatically.\n\n- Use **Super+Space** (or the floating dock at the bottom) to launch apps,\n  close windows (`✕ Close` / `Super+W` / `Alt+F4`), switch among 24 Omarchy\n  themes, change keyboard layout (CH/DE/US/FR/UK), upload files into\n  `~/Downloads` via drag & drop, or resize the display dynamically.\n- Select **Shut down** to flush your modified disk blocks atomically to\n  Cloudron before closing the tab.",
-        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:bb3e86754ea7d1b8ccce4573ef647dbd8bc620177d8addfef6ebd9c06faaff67"
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:03c184079c95e7c2c58dce10d97e82810a2d0070c2eef3ed087681a2efac513a"
       },
       "creationDate": "Wed, 02 Dec 2026 07:05:19 GMT",
-      "ts": "Wed, 02 Dec 2026 07:05:19 GMT",
+      "ts": "Wed, 02 Dec 2026 07:26:44 GMT",
       "publishState": "published"
     }
   }
