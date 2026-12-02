@@ -252,6 +252,54 @@
       "creationDate": "Wed, 02 Dec 2026 11:37:57 GMT",
       "ts": "Wed, 02 Dec 2026 11:37:57 GMT",
       "publishState": "published"
+    },
+    "0.2.1": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- **Fix Nested Wayland Compositor Startup on Cloudron (`labwc` seat/DRM error):** Explicitly force `WLR_BACKENDS=wayland`, `WLR_RENDERER=pixman`, `WLR_RENDERER_ALLOW_SOFTWARE=1`, `WLR_NO_HARDWARE_CURSORS=1`, and `unset DISPLAY` in `kerndesk-user-session.sh`, default `auto` mode to `labwc` (never attempting DRM/libseat/video/input group access on Cloudron hosts with `/dev/dri`), and probe `wayland-1` with a real Unix-socket connect before starting the nested compositor.\n- **Stronger Live Container Smoke Tests:** CI and release workflows now wait 4 seconds after starting a session and assert inside the running `--read-only` container that `labwc`, `$XDG_RUNTIME_DIR/wayland-0`, and `waybar` all remain live and healthy.",
+        "version": "0.2.1",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/84aba5609b454276e0ce4ae87dba0bd13d3911e7/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/84aba5609b454276e0ce4ae87dba0bd13d3911e7/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/84aba5609b454276e0ce4ae87dba0bd13d3911e7",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Use the top bar to switch between all 24+ Omarchy 4.6 themes live, switch between **Studio (`labwc`, 60 FPS CPU-friendly)** and **Hyprland**, toggle Fullscreen + Keyboard Lock, or stop your session to free RAM.\n4. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:4639c39506a531fed5bb8f62fcbeae7135a1910e6f1163f38c97461a2bd7a707"
+      },
+      "creationDate": "Wed, 02 Dec 2026 13:10:29 GMT",
+      "ts": "Wed, 02 Dec 2026 13:10:29 GMT",
+      "publishState": "published"
     }
   }
 }
