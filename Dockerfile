@@ -162,7 +162,9 @@ RUN chmod 0755 \
     /usr/local/bin/kerndesk-labwc-autostart.sh \
     /usr/local/bin/kerndesk-apply-theme.sh \
     /usr/local/bin/chromium \
-  && mkdir -p /app/data /run/kerndesk \
+  && mkdir -p /app/data /run/kerndesk /usr/share/kerndesk \
+  && pacman -Q omarchy | awk '{print $2}' | sed 's/-[^-]*$//' > /usr/share/kerndesk/omarchy-version \
+  && echo "Recorded Omarchy package version: $(cat /usr/share/kerndesk/omarchy-version)" \
   && chown -R root:root /app/code /usr/share/kerndesk
 
 # Override LinuxServer's s6-overlay entrypoint so Cloudron runs our privilege-separated

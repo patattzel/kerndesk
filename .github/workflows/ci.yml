@@ -64,7 +64,7 @@ jobs:
             -e HOST=0.0.0.0 \
             -p 127.0.0.1:4190:3000 \
             kerndesk:ci
-          trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci; rm -rf "${DATA_DIR}"' EXIT
+          trap 'docker logs kerndesk-ci; docker rm -f kerndesk-ci; sudo rm -rf "${DATA_DIR}"' EXIT
 
           health=$(curl --fail --retry 20 --retry-all-errors --retry-delay 1 http://127.0.0.1:4190/health)
           echo "Health: ${health}"
@@ -78,7 +78,7 @@ jobs:
           echo "Themes count: $(echo "${themes}" | jq '.themes | length')"
           test "$(echo "${themes}" | jq '.themes | length')" -ge 10
 
-          start=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"compositor":"auto"}' http://127.0.0.1:4190/api/desktop/start)
+          start=$(curl -sS -X POST -H 'Content-Type: application/json' -d '{"compositor":"auto"}' http://127.0.0.1:4190/api/desktop/start)
           echo "Start: ${start}"
           echo "${start}" | grep -q '"state":"running"'
 

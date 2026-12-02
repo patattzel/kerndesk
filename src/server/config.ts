@@ -41,14 +41,16 @@ export function parseEnvFile(content: string): Record<string, string> {
   return result;
 }
 
-function readOmarchyVersion(versionFile = "/usr/share/omarchy/version"): string {
-  try {
-    if (existsSync(versionFile)) {
-      const raw = readFileSync(versionFile, "utf8").trim();
-      if (raw) return raw;
+function readOmarchyVersion(): string {
+  for (const file of ["/usr/share/kerndesk/omarchy-version", "/usr/share/omarchy/version"]) {
+    try {
+      if (existsSync(file)) {
+        const raw = readFileSync(file, "utf8").trim();
+        if (raw) return raw;
+      }
+    } catch {
+      // ignore
     }
-  } catch {
-    // ignore missing version file on dev hosts
   }
   return process.env.OMARCHY_VERSION || "4.6";
 }

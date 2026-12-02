@@ -293,7 +293,7 @@ export class SessionSpawnerDaemon {
 
   private async ensureUserDirectories(record: UserSlotRecord): Promise<{ socketDir: string; runtimeDir: string }> {
     mkdirSync(this.options.usersRootDir, { recursive: true, mode: 0o711 });
-    mkdirSync(this.options.socketsRootDir, { recursive: true, mode: 0o750 });
+    mkdirSync(this.options.socketsRootDir, { recursive: true, mode: 0o751 });
     mkdirSync(this.options.runtimeRootDir, { recursive: true, mode: 0o711 });
 
     const home = record.home;
@@ -479,21 +479,23 @@ export class SessionSpawnerDaemon {
       };
       this.sessions.set(storageId, active);
 
-      const recordLog = (chunk: Buffer) => {
+      const recordLog = (chunk: Buffer, isErr: boolean) => {
         const lines = chunk.toString("utf8").split(/\r?\n/).filter(Boolean);
         for (const line of lines) {
           active.logLines.push(line);
           if (active.logLines.length > 40) active.logLines.shift();
+          if (isErr) console.error(`[kerndesk-session:${record.username}] ${line}`);
         }
       };
-      child.stdout?.on("data", recordLog);
-      child.stderr?.on("data", recordLog);
+      child.stdout?.on("data", chunk => recordLog(chunk, false));
+      child.stderr?.on("data", chunk => recordLog(chunk, true));
 
       child.on("exit", (code, signal) => {
         if (this.sessions.get(storageId) === active) {
           if (active.state === "running" || active.state === "starting") {
             active.state = "error";
             active.error = `Desktop session exited (${signal ?? `code ${code}`}).`;
+            console.error(`[kerndesk-spawner] ${record.username} exited (${signal ?? `code ${code}`})`);
           }
           try {
             rmSync(socketPath, { force: true });
@@ -507,8 +509,9 @@ export class SessionSpawnerDaemon {
       while (Date.now() < deadline) {
         if (child.exitCode !== null || child.killed) {
           active.state = "error";
-          const tail = active.logLines.slice(-4).join(" | ");
+          const tail = active.logLines.slice(-6).join(" | ");
           active.error = tail || `Desktop session exited prematurely (${child.exitCode}).`;
+          console.error(`[kerndesk-spawner] ${record.username} failed to start: ${active.error}`);
           return this.buildStatus(storageId);
         }
         if (await probeUnixSocket(socketPath)) {
@@ -521,7 +524,8 @@ export class SessionSpawnerDaemon {
 
       await this.terminateProcess(active);
       active.state = "error";
-      active.error = active.logLines.slice(-4).join(" | ") || "Timed out waiting for Selkies Wayland session.";
+      active.error = active.logLines.slice(-6).join(" | ") || "Timed out waiting for Selkies Wayland session.";
+      console.error(`[kerndesk-spawner] ${record.username} timed out: ${active.error}`);
       return this.buildStatus(storageId);
     });
   }
