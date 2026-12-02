@@ -348,6 +348,54 @@
       "creationDate": "Wed, 02 Dec 2026 13:45:10 GMT",
       "ts": "Wed, 02 Dec 2026 13:45:10 GMT",
       "publishState": "published"
+    },
+    "0.2.3": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- **Native File Open/Save Dialogs (`xdg-desktop-portal-gtk`):** Installs and runs `xdg-desktop-portal` + `xdg-desktop-portal-gtk` on each user's private D-Bus + Wayland session (`org.freedesktop.portal.FileChooser`, verified live in CI), fixing file saving in **Omawrite** and file opening in **Omaview** and **Chromium**.\n- **Drag-and-Drop Uploads Directly Into `$HOME` (Folio):** Sets `SELKIES_FILE_MANAGER_PATH=\"${HOME}\"` so drag-and-drop uploads from your browser land right in your home folder where **Folio** displays them immediately (instead of inside `~/Desktop`).\n- **Working Activity Monitor, TUI & Web Apps + Cleaner App Launcher:** Adds `/usr/local/bin/xdg-terminal-exec` + `~/.config/xdg-terminals.list` (`foot.desktop`) so **Activity Monitor (`btop`)**, **Neovim**, and all Omarchy TUI launchers open cleanly; configures `chromium.desktop` / `folio.desktop` / `omawrite.desktop` defaults in `mimeapps.list`; and hides non-installed/container-incompatible `.desktop` entries (`omarchy-agent`, `Herdr`, `Game Vibes`, `avahi`, `xterm`, etc.) so `fuzzel` only lists working apps.\n- **Readable Retina/HiDPI Fonts & macOS Safari UX Polish:** Enables `SELKIES_USE_CSS_SCALING=true` and `SELKIES_MAC_CMD_AS_CTRL=true` (so macOS `⌘+C`/`⌘+V`/`⌘+S` work naturally), raises GTK/Qt/Foot/Fuzzel/Waybar/Dock/Labwc font & icon sizes, removes the floating browser `Omarchy 4.6 Native Desktop` iframe tooltip, repositions the hidden-bar `▼ KernDesk` tab away from the centered clock, replaces misleading `Super+` hints with browser-safe `Ctrl+Alt+*` bindings, and migrates existing Cloudron users automatically (`KERNDESK_SKEL_VERSION=3`).",
+        "version": "0.2.3",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/eb52c36d930815e4cf42c3fa404d8791ba49ea7e/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/eb52c36d930815e4cf42c3fa404d8791ba49ea7e/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/eb52c36d930815e4cf42c3fa404d8791ba49ea7e",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Use the top bar to switch between all 24+ Omarchy 4.6 themes live, switch between **Studio (`labwc`, 60 FPS CPU-friendly)** and **Hyprland**, toggle Fullscreen + Keyboard Lock, or stop your session to free RAM.\n4. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:60955f08da082381022a67288595cdca0e321793acd5894452f261ba7dca4b05"
+      },
+      "creationDate": "Wed, 02 Dec 2026 19:51:52 GMT",
+      "ts": "Wed, 02 Dec 2026 19:51:52 GMT",
+      "publishState": "published"
     }
   }
 }
