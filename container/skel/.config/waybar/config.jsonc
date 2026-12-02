@@ -1,7 +1,7 @@
 {
   "layer": "top",
   "position": "top",
-  "height": 32,
+  "height": 34,
   "spacing": 6,
   "modules-left": [
     "custom/omarchy"
@@ -16,7 +16,7 @@
   ],
   "custom/omarchy": {
     "format": "◉  Omarchy",
-    "tooltip-format": "Open App Launcher (Super+Space)",
+    "tooltip-format": "Open App Launcher",
     "on-click": "fuzzel"
   },
   "clock": {

@@ -2,7 +2,7 @@
 
 * {
   font-family: "JetBrainsMono Nerd Font", "Noto Sans", sans-serif;
-  font-size: 18px;
+  font-size: 21px;
   border: none;
   min-height: 0;
 }
@@ -12,10 +12,10 @@ window#waybar {
 }
 
 .modules-center {
-  background: alpha(@bg, 0.90);
+  background: alpha(@bg, 0.92);
   border: 1px solid alpha(@accent, 0.38);
-  border-radius: 16px;
-  padding: 4px 10px;
+  border-radius: 18px;
+  padding: 5px 12px;
 }
 
 #custom-dock-apps,
@@ -25,11 +25,11 @@ window#waybar {
 #custom-dock-editor,
 #custom-dock-media,
 #custom-dock-monitor {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0 8px;
+  min-width: 42px;
+  min-height: 40px;
+  padding: 0 9px;
   margin: 0 2px;
-  border-radius: 10px;
+  border-radius: 11px;
   color: @fg;
   background: transparent;
   transition: background 120ms ease, color 120ms ease;
@@ -52,8 +52,8 @@ window#waybar {
 
 #custom-dock-sep {
   color: alpha(@fg, 0.22);
-  font-size: 16px;
-  padding: 0 4px;
+  font-size: 18px;
+  padding: 0 5px;
 }
 
 #taskbar {
@@ -61,11 +61,11 @@ window#waybar {
 }
 
 #taskbar button {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0 6px;
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 7px;
   margin: 0 2px;
-  border-radius: 10px;
+  border-radius: 11px;
   background: alpha(@fg, 0.06);
   border-bottom: 2px solid transparent;
 }

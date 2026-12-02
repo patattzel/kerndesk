@@ -10,6 +10,7 @@ export TMPDIR="${TMPDIR:-${XDG_RUNTIME_DIR}/tmp}"
 export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-${HOME}/.config}"
 export XDG_DATA_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}"
 export XDG_CACHE_HOME="${XDG_CACHE_HOME:-${HOME}/.cache}"
+export XDG_DATA_DIRS="/usr/local/share:/usr/share"
 export PATH="/usr/local/bin:/usr/share/omarchy/bin:/lsiopy/bin:/usr/bin:/bin"
 export OMARCHY_PATH="/usr/share/omarchy"
 export PULSE_RUNTIME_PATH="${XDG_RUNTIME_DIR}/pulse"
@@ -60,6 +61,8 @@ export SELKIES_MODE=websockets
 export SELKIES_ENABLE_DUAL_MODE=false
 export SELKIES_USE_BROWSER_CURSORS=true
 export SELKIES_ENABLE_RESIZE=true
+export SELKIES_USE_CSS_SCALING=true
+export SELKIES_MAC_CMD_AS_CTRL=true
 export SELKIES_ENABLE_CLIPBOARD=true
 export SELKIES_AUDIO_ENABLED=true
 export SELKIES_MICROPHONE_ENABLED=false
@@ -75,6 +78,7 @@ export SELKIES_UI_SIDEBAR_SHOW_GAMEPADS="false|locked"
 export SELKIES_UI_SIDEBAR_SHOW_WEBCAM="false|locked"
 export SELKIES_UI_SIDEBAR_SHOW_APPS="false|locked"
 export SELKIES_UI_SIDEBAR_SHOW_FILES="true"
+export SELKIES_FILE_MANAGER_PATH="${HOME}"
 export FILE_MANAGER_PATH="${HOME}"
 
 # Create the Selkies Unix socket with group rw (0660) inside the setgid-cloudron directory
@@ -120,13 +124,24 @@ if [ "${WAYLAND_READY}" != "1" ]; then
   exit 1
 fi
 
-# Migrate KernDesk-managed desktop configs (waybar, bottom dock, foot, fuzzel, labwc)
-# for existing Cloudron users when upgrading container versions, without touching user files.
-KERNDESK_SKEL_VERSION=2
+# Migrate KernDesk-managed desktop configs for existing Cloudron users on container upgrades,
+# without touching personal files, browser profiles, or dotfiles.
+KERNDESK_SKEL_VERSION=3
 SKEL_VER_FILE="${HOME}/.kerndesk-skel-version"
 CURRENT_SKEL_VER=$(cat "${SKEL_VER_FILE}" 2>/dev/null || echo "0")
 if [ "${CURRENT_SKEL_VER}" -lt "${KERNDESK_SKEL_VERSION}" ] 2>/dev/null && [ -d /usr/share/kerndesk/skel/.config ]; then
-  for rel in waybar foot/foot.ini foot/theme.ini fuzzel/fuzzel.ini labwc/rc.xml labwc/menu.xml; do
+  for rel in \
+    waybar \
+    xdg-desktop-portal \
+    gtk-3.0 \
+    gtk-4.0 \
+    xdg-terminals.list \
+    mimeapps.list \
+    foot/foot.ini \
+    foot/theme.ini \
+    fuzzel/fuzzel.ini \
+    labwc/rc.xml \
+    labwc/menu.xml; do
     src="/usr/share/kerndesk/skel/.config/${rel}"
     dst="${HOME}/.config/${rel}"
     if [ -d "${src}" ]; then
@@ -155,7 +170,10 @@ if [ "${COMPOSITOR}" = "auto" ]; then
 fi
 
 export XCURSOR_THEME="Adwaita"
-export XCURSOR_SIZE=24
+export XCURSOR_SIZE=28
+export GDK_DPI_SCALE=1.15
+export QT_FONT_DPI=112
+export GTK_USE_PORTAL=1
 export XKB_DEFAULT_RULES=evdev
 export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-us}"
 export QT_QPA_PLATFORM="wayland;xcb"

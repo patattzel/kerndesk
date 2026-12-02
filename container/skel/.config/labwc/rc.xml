@@ -8,7 +8,7 @@
   <theme>
     <name>omarchy</name>
     <cornerRadius>8</cornerRadius>
-    <font name="JetBrainsMono Nerd Font" size="10" />
+    <font name="JetBrainsMono Nerd Font" size="12" />
   </theme>
 
   <desktops number="4">
@@ -31,14 +31,28 @@
 
   <keyboard>
     <default />
-    <!-- Omarchy-style application shortcuts -->
+    <!-- Browser-safe shortcuts (work in Safari/macOS without OS interception) -->
+    <keybind key="C-A-space">
+      <action name="Execute" command="fuzzel" />
+    </keybind>
+    <keybind key="C-A-Return">
+      <action name="Execute" command="foot" />
+    </keybind>
+    <keybind key="C-A-f">
+      <action name="Execute" command="sh -c 'command -v folio >/dev/null &amp;&amp; exec folio || exec foot -e bash'" />
+    </keybind>
+    <keybind key="C-A-b">
+      <action name="Execute" command="chromium" />
+    </keybind>
+    <keybind key="C-A-q">
+      <action name="Close" />
+    </keybind>
+
+    <!-- Native Omarchy shortcuts (for browsers supporting Fullscreen Keyboard Lock) -->
     <keybind key="W-Return">
       <action name="Execute" command="foot" />
     </keybind>
     <keybind key="W-space">
-      <action name="Execute" command="fuzzel" />
-    </keybind>
-    <keybind key="A-space">
       <action name="Execute" command="fuzzel" />
     </keybind>
     <keybind key="W-S-f">

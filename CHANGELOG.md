@@ -2,6 +2,13 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.2.3] - 2026-12-02
+
+- **Native File Open/Save Dialogs (`xdg-desktop-portal-gtk`):** Installs and runs `xdg-desktop-portal` + `xdg-desktop-portal-gtk` on each user's private D-Bus + Wayland session (`org.freedesktop.portal.FileChooser`, verified live in CI), fixing file saving in **Omawrite** and file opening in **Omaview** and **Chromium**.
+- **Drag-and-Drop Uploads Directly Into `$HOME` (Folio):** Sets `SELKIES_FILE_MANAGER_PATH="${HOME}"` so drag-and-drop uploads from your browser land right in your home folder where **Folio** displays them immediately (instead of inside `~/Desktop`).
+- **Working Activity Monitor, TUI & Web Apps + Cleaner App Launcher:** Adds `/usr/local/bin/xdg-terminal-exec` + `~/.config/xdg-terminals.list` (`foot.desktop`) so **Activity Monitor (`btop`)**, **Neovim**, and all Omarchy TUI launchers open cleanly; configures `chromium.desktop` / `folio.desktop` / `omawrite.desktop` defaults in `mimeapps.list`; and hides non-installed/container-incompatible `.desktop` entries (`omarchy-agent`, `Herdr`, `Game Vibes`, `avahi`, `xterm`, etc.) so `fuzzel` only lists working apps.
+- **Readable Retina/HiDPI Fonts & macOS Safari UX Polish:** Enables `SELKIES_USE_CSS_SCALING=true` and `SELKIES_MAC_CMD_AS_CTRL=true` (so macOS `⌘+C`/`⌘+V`/`⌘+S` work naturally), raises GTK/Qt/Foot/Fuzzel/Waybar/Dock/Labwc font & icon sizes, removes the floating browser `Omarchy 4.6 Native Desktop` iframe tooltip, repositions the hidden-bar `▼ KernDesk` tab away from the centered clock, replaces misleading `Super+` hints with browser-safe `Ctrl+Alt+*` bindings, and migrates existing Cloudron users automatically (`KERNDESK_SKEL_VERSION=3`).
+
 ## [0.2.2] - 2026-12-02
 
 - **Floating Omarchy 4.6 Bottom Dock & Clean Top Bar:** Replaced the crowded top window bar (which overlapped once several windows were open) with a clean minimal Omarchy 4.6 top bar (`◉ Omarchy`, centered clock, CPU/RAM/Volume) plus a **floating rounded Omarchy bottom glass dock** featuring pinned Omarchy 4.6 apps (`Apps`, `Foot`, `Folio`, `Chromium`, `Omawrite`, `Omaview`, `btop`) and an icon-only open-windows strip (`wlr/taskbar` with live theme colors).

@@ -238,8 +238,7 @@ body,
 .show-bar-tab {
   position: fixed;
   top: 0;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 152px;
   z-index: 30;
   background: rgba(26, 27, 38, 0.85);
   color: var(--fg);

@@ -2,7 +2,7 @@
 
 * {
   font-family: "JetBrainsMono Nerd Font", "Noto Sans", monospace;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   border: none;
   border-radius: 0;
@@ -10,7 +10,7 @@
 }
 
 window#waybar {
-  background: alpha(@bg, 0.84);
+  background: alpha(@bg, 0.86);
   color: @fg;
   border-bottom: 1px solid alpha(@accent, 0.28);
 }
@@ -19,7 +19,7 @@ window#waybar {
   background: alpha(@accent, 0.16);
   color: @accent;
   font-weight: 700;
-  padding: 0 12px;
+  padding: 0 13px;
   margin: 4px 6px;
   border-radius: 999px;
 }
@@ -41,7 +41,7 @@ window#waybar {
 #cpu,
 #memory,
 #pulseaudio {
-  padding: 0 10px;
+  padding: 0 11px;
   margin: 4px 2px;
   border-radius: 999px;
   background: alpha(@fg, 0.05);

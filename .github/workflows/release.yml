@@ -183,7 +183,10 @@ jobs:
             test "${waybar_count}" -ge 2
             su -s /bin/bash omabox000 -c "HOME=/app/data/users/omabox000 foot --check-config"
             test "$(uwsm-app -- echo uwsm-ok)" = "uwsm-ok"
-            echo "Verified live labwc + wayland-0 + top bar + floating dock + foot config + uwsm-app shim!"
+            test -x /usr/local/bin/xdg-terminal-exec
+            portal_xml=$(su -s /bin/bash omabox000 -c "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/kerndesk/runtime/omabox000/bus gdbus introspect --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop")
+            echo "${portal_xml}" | grep -q "org.freedesktop.portal.FileChooser"
+            echo "Verified live labwc + wayland-0 + top bar + floating dock + foot + uwsm-app + FileChooser portal!"
           '
 
           desktop_html=$(curl -fsS http://127.0.0.1:4191/desktop/)

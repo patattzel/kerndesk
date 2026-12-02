@@ -106,6 +106,8 @@ RUN set -euo pipefail; \
       socat \
       inotify-tools \
       xdg-user-dirs \
+      xdg-desktop-portal \
+      xdg-desktop-portal-gtk \
       unzip \
       zip \
       ttf-jetbrains-mono-nerd \
@@ -155,6 +157,7 @@ COPY scripts/kerndesk-labwc-autostart.sh /usr/local/bin/kerndesk-labwc-autostart
 COPY scripts/kerndesk-apply-theme.sh /usr/local/bin/kerndesk-apply-theme.sh
 COPY scripts/kerndesk-chromium.sh /usr/local/bin/chromium
 COPY scripts/kerndesk-uwsm-app.sh /usr/local/bin/uwsm-app
+COPY scripts/kerndesk-xdg-terminal-exec.sh /usr/local/bin/xdg-terminal-exec
 COPY container/skel /usr/share/kerndesk/skel
 
 RUN chmod 0755 \
@@ -164,11 +167,34 @@ RUN chmod 0755 \
     /usr/local/bin/kerndesk-apply-theme.sh \
     /usr/local/bin/chromium \
     /usr/local/bin/uwsm-app \
+    /usr/local/bin/xdg-terminal-exec \
   && ln -sf /usr/local/bin/uwsm-app /usr/local/bin/uwsm \
-  && mkdir -p /app/data /run/kerndesk /usr/share/kerndesk \
+  && mkdir -p /app/data /run/kerndesk /usr/share/kerndesk /usr/local/share/applications \
+  && for app in \
+      "omarchy-agent.desktop" \
+      "Herdr.desktop" \
+      "Game Vibes.desktop" \
+      "Amap.desktop" \
+      "Bilibili.desktop" \
+      "Weibo.desktop" \
+      "Qwen.desktop" \
+      "DeepSeek.desktop" \
+      "HEY.desktop" \
+      "Basecamp.desktop" \
+      "avahi-discover.desktop" \
+      "bssh.desktop" \
+      "bvnc.desktop" \
+      "qv4l2.desktop" \
+      "qvidcap.desktop" \
+      "xterm.desktop" \
+      "uxterm.desktop" \
+      "st.desktop" \
+      "lstopo.desktop"; do \
+      printf '[Desktop Entry]\nType=Application\nHidden=true\nNoDisplay=true\n' > "/usr/local/share/applications/${app}"; \
+    done \
   && pacman -Q omarchy | awk '{print $2}' | sed 's/-[^-]*$//' > /usr/share/kerndesk/omarchy-version \
   && echo "Recorded Omarchy package version: $(cat /usr/share/kerndesk/omarchy-version)" \
-  && chown -R root:root /app/code /usr/share/kerndesk
+  && chown -R root:root /app/code /usr/share/kerndesk /usr/local/share/applications
 
 # Override LinuxServer's s6-overlay entrypoint so Cloudron runs our privilege-separated
 # spawner daemon + unprivileged cloudron OIDC gateway cleanly on a --read-only rootfs.
