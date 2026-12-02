@@ -19,12 +19,14 @@ hl.config({
   cursor = { no_hardware_cursors = true },
   animations = { enabled = false },
   decoration = { blur = { enabled = false }, shadow = { enabled = false } },
-  misc = { disable_hyprland_logo = true, disable_splash_rendering = true, vfr = true },
+  misc = { disable_hyprland_logo = true, disable_splash_rendering = true },
 })
 
 o.window("^kerndesk-terminal$", { float = true, center = true, size = { 720, 390 } })
 hl.unbind("SUPER + RETURN")
 o.bind("SUPER + RETURN", "Terminal", "foot --app-id=kerndesk-terminal")
+o.bind("ALT + F4", "Close window", "hyprctl -i 0 dispatch killactive")
+o.bind("SUPER + Q", "Close window", "hyprctl -i 0 dispatch killactive")
 hl.unbind("SUPER + CTRL + L")
 
 -- Guest applications use the current display and session bus directly.

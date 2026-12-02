@@ -2,6 +2,12 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.1.3] - 2026-12-02
+
+- **Fix Hyprland 0.56 Startup Config Error Banner:** Removed the deprecated `misc.vfr` key from `/usr/local/share/kerndesk/omarchy.lua` and `kerndesk-session.lua`, eliminating the red `unknown config key 'misc.vfr'` error banner at the top of the Omarchy desktop.
+- **Restore Omarchy Top Bar & One-Click Window Closing:** Re-enabled the Omarchy Quickshell top bar by default in browser mode (can still be disabled via `KERNDESK_ENABLE_QUICKSHELL=0`), added `Alt+F4` and `Super+Q` close-window bindings in Hyprland alongside `Super+W`, and added a one-click **`✕ Close`** button directly to the floating glass dock (working in both browser and hosted Cloudron modes).
+- **Full-Stage Proportional Display Scaling & Fullscreen Fix:** Scales the desktop canvas proportionally to fill the browser stage cleanly without huge black borders while preserving exact 1:1 pointer coordinates, remembers the chosen display resolution across sessions, fixes `.stage:fullscreen` CSS styling, and keeps the auto-hidden dock subtly peeking at the bottom edge so it is never lost.
+
 ## [0.1.2] - 2026-12-01
 
 - **Atomic Staged Cloudron Disk Sync & Strict Lease Fencing:** Replaced unguarded disk-image reads and multi-PUT live writes with lease-scoped `GET /api/desktop/disk-image?lease=…` and atomic disk-backed sync transactions (`/api/desktop/sync/begin` → `PUT /sync/:id` → `/commit` under a single per-owner lock + `datasync()`), ensuring Cloudron `backup()` can never observe a torn `ext4` disk. Browser `CloudOverlaySyncer` captures a single-transaction IndexedDB snapshot (briefly quiesced via `fsfreeze` on live Omarchy checkpoints) and uploads only changed 4 KiB blocks via 64-bit FNV-1a delta hashing (0 bytes uploaded when unchanged).

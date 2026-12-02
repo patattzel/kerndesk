@@ -54,9 +54,10 @@ and Omarchy 4.5 packages (Cloudron `with-omarchy` builds exclude unused
 2. `init.sh` starts `seatd`, `systemd-udevd` (with input trigger), and the
    user's session D-Bus in parallel during early boot.
 3. `desktop.sh` reuses the pre-started services, launches Hyprland + Swaybg +
-   Foot with 100 ms readiness polling, keeps `quickshell` opt-in
-   (`KERNDESK_ENABLE_QUICKSHELL=1`), and warms the persistent per-user
-   `fontconfig` cache once in the background after the desktop is interactive.
+   Foot with 100 ms readiness polling, starts `quickshell` asynchronously in
+   browser mode (disable with `KERNDESK_ENABLE_QUICKSHELL=0`), and warms the
+   persistent per-user `fontconfig` cache once in the background after the
+   desktop is interactive.
 4. Guest helpers (`/usr/local/bin/kerndesk-*`) provide live switching across all
    24 installed Omarchy themes (decoding `.webp` wallpapers on demand),
    wallpaper cycling, and tuned Wayland app launchers for Nautilus, Chromium,

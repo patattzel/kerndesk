@@ -128,6 +128,10 @@ try {
     floatingDockZone.dataset.autohide = "true";
     dockAutohideBtn.setAttribute("aria-pressed", "true");
   }
+  const savedRes = localStorage.getItem("kerndesk:resolution");
+  if (savedRes && Array.from(resolutionSelect.options).some(opt => opt.value === savedRes)) {
+    resolutionSelect.value = savedRes;
+  }
 } catch {
   // ignore
 }
@@ -453,6 +457,7 @@ const LOCAL_APP_CMDS: Record<OmarchyAppAction, string> = {
   monitor: "foot --app-id=kerndesk-btop btop",
   office: "kerndesk-launch-office",
   wallpaper: "kerndesk-cycle-wallpaper",
+  close: "hyprctl -i 0 dispatch killactive",
 };
 
 async function launchOmarchyApp(app: OmarchyAppAction) {
@@ -463,9 +468,16 @@ async function launchOmarchyApp(app: OmarchyAppAction) {
   }
   const current = vm;
   if (!current) return;
+  canvas.focus();
+  if (app === "close") {
+    await waylandExecLocal(
+      current,
+      `hyprctl -i 0 dispatch killactive >/dev/null 2>&1 || hyprctl -i 0 eval 'hl.dispatch("killactive", "")' >/dev/null 2>&1`
+    ).catch(() => {});
+    return;
+  }
   const cmd = LOCAL_APP_CMDS[app];
   if (!cmd) return;
-  canvas.focus();
   const escaped = cmd.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
   await waylandExecLocal(
     current,
@@ -641,6 +653,7 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
       stageIdle.hidden = true;
       displayMessage.hidden = true;
       setState("running");
+      fitCanvasCss();
       const elapsed = ((performance.now() - bootStartMs) / 1000).toFixed(1);
       statusEl.textContent =
         diskError ||
@@ -671,6 +684,7 @@ async function runBrowserDesktop(user: Session, profile: DesktopProfile, connect
       onMetrics: ({ fps, width, height }) => {
         hudRes.textContent = `${width}×${height}`;
         hudFps.textContent = `${fps} fps`;
+        fitCanvasCss();
       },
       onPaste: text => {
         void sendClipboardToDesktop(text, true);
@@ -800,6 +814,7 @@ async function runHostedDesktop(connection: DesktopConnection) {
           stageIdle.hidden = true;
           displayMessage.hidden = true;
           setState("running");
+          fitCanvasCss();
           statusEl.textContent = "Desktop running on Cloudron · Cloudron storage";
           setRunningControls(true, true, false);
           if (currentLayout !== "us") handle?.setLayout(currentLayout);
@@ -810,6 +825,7 @@ async function runHostedDesktop(connection: DesktopConnection) {
           hudRes.textContent = `${width}×${height}`;
           hudFps.textContent = fps > 0 ? `${fps} fps` : "idle";
           hudTransport.textContent = transport === "ws" ? "Cloudron WS" : "Cloudron HTTP";
+          fitCanvasCss();
         },
         onThemes: ({ current, themes }) => {
           if (themes.length) populateThemeSelect(current, themes);
@@ -912,6 +928,8 @@ async function run(user: Session, profile: DesktopProfile, reconnect = false) {
     stopBtn.disabled = true;
     probeBtn.disabled = true;
     canvas.hidden = true;
+    canvas.style.width = "";
+    canvas.style.height = "";
     stageIdle.hidden = false;
     displayMessage.hidden = false;
     void refreshWarmStatus();
@@ -1141,7 +1159,14 @@ wallpaperBtn.onclick = () => {
   toast("Switched wallpaper", "info");
 };
 
-resolutionSelect.onchange = () => applyResolution();
+resolutionSelect.onchange = () => {
+  try {
+    localStorage.setItem("kerndesk:resolution", resolutionSelect.value);
+  } catch {
+    // ignore
+  }
+  applyResolution();
+};
 
 pasteBtn.onclick = async () => {
   let text = "";
@@ -1190,8 +1215,19 @@ fullscreenBtn.onclick = toggleFullscreen;
 dockFullscreenBtn.onclick = toggleFullscreen;
 spFullscreenBtn.onclick = toggleFullscreen;
 
+function fitCanvasCss() {
+  if (canvas.hidden || canvas.width < 1 || canvas.height < 1) return;
+  const sw = stage.clientWidth;
+  const sh = stage.clientHeight;
+  if (sw < 1 || sh < 1) return;
+  const scale = Math.min(sw / canvas.width, sh / canvas.height);
+  canvas.style.width = `${Math.max(1, Math.floor(canvas.width * scale))}px`;
+  canvas.style.height = `${Math.max(1, Math.floor(canvas.height * scale))}px`;
+}
+
 let fitResizeTimer = 0;
 const scheduleFitResize = () => {
+  fitCanvasCss();
   if (resolutionSelect.value !== "fit" || !active) return;
   clearTimeout(fitResizeTimer);
   fitResizeTimer = window.setTimeout(() => applyResolution(), 280);

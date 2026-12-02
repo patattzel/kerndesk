@@ -38,7 +38,8 @@ export type OmarchyAppAction =
   | "editor"
   | "monitor"
   | "office"
-  | "wallpaper";
+  | "wallpaper"
+  | "close";
 
 const maxTransfer = 2 * 1024 * 1024;
 const api = "/api/desktop";

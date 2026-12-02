@@ -26,7 +26,8 @@ export type OmarchyAppAction =
   | "editor"
   | "monitor"
   | "office"
-  | "wallpaper";
+  | "wallpaper"
+  | "close";
 
 const APP_COMMANDS: Record<OmarchyAppAction, string> = {
   launcher: "pkill -x fuzzel 2>/dev/null || fuzzel",
@@ -37,6 +38,7 @@ const APP_COMMANDS: Record<OmarchyAppAction, string> = {
   monitor: "foot --app-id=kerndesk-btop btop",
   office: "kerndesk-launch-office",
   wallpaper: "kerndesk-cycle-wallpaper",
+  close: "hyprctl -i 0 dispatch killactive",
 };
 
 export function isValidKeyboardLayout(value: unknown): value is KeyboardLayoutId {
@@ -206,6 +208,12 @@ export class HostedDesktop {
   }
 
   async launchApp(action: OmarchyAppAction): Promise<boolean> {
+    if (action === "close") {
+      const res = await this.waylandExec(
+        `hyprctl -i 0 dispatch killactive >/dev/null 2>&1 || hyprctl -i 0 eval 'hl.dispatch("killactive", "")' >/dev/null 2>&1`
+      );
+      return res.exitCode === 0;
+    }
     const cmd = APP_COMMANDS[action];
     if (!cmd) return false;
     const escaped = cmd.replace(/\\/g, "\\\\").replace(/"/g, '\\"');

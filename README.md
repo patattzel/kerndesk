@@ -29,7 +29,7 @@ native **Cloudron OIDC SSO**, per-account persistent disks, and Cloudron backups
   - Parallel early-boot `seatd`, `udevd`, and user D-Bus in `init.sh`.
   - Pre-seeded TLS CA trust anchors, XDG directories, GTK icon caches, Wayland
     Chromium flags, and Omarchy shell defaults in the read-only image.
-  - Lazy Terminal PTY and opt-in WebGPU/Quickshell (`KERNDESK_ENABLE_QUICKSHELL=1`)
+  - Lazy Terminal PTY, opt-in WebGPU (`?vk=1`), and Omarchy Quickshell top bar enabled in browser mode (disable with `KERNDESK_ENABLE_QUICKSHELL=0`)
     to keep boot fast and guest memory free; one-time background `fontconfig`
     cache warming persisted on the user disk.
 - **Kernbox-Grade Security & Networking:**

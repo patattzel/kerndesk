@@ -742,8 +742,8 @@ kbd {
 }
 
 .floating-dock-zone[data-autohide="true"] .floating-dock {
-  transform: translateY(calc(100% + 4px));
-  opacity: 0.22;
+  transform: translateY(calc(100% - 8px));
+  opacity: 0.55;
 }
 
 .floating-dock-zone[data-autohide="true"]:hover .floating-dock,
@@ -778,6 +778,12 @@ kbd {
 
 .fdock-btn:active {
   transform: translateY(0);
+}
+
+.fdock-close:hover {
+  background: rgba(247, 118, 142, 0.18);
+  border-color: rgba(247, 118, 142, 0.45);
+  color: var(--red);
 }
 
 .fdock-super[aria-pressed="true"],
@@ -911,8 +917,9 @@ kbd {
 }
 
 /* Fullscreen refinement */
-:fullscreen .stage {
+.stage:fullscreen {
   padding: 0;
+  background: #090a0f;
 }
 
 @media (max-width: 900px) {
