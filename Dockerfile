@@ -89,7 +89,10 @@ RUN set -euo pipefail; \
       cliphist \
       wl-clipboard \
       wtype \
-      wlrctl \
+      gcc \
+      pkgconf \
+      wayland \
+      libxkbcommon \
       grim \
       slurp \
       chromium \
@@ -123,6 +126,25 @@ RUN set -euo pipefail; \
     /lsiopy/bin/python -c 'import selkies, pixelflux, pcmflux; print("Selkies OK:", getattr(selkies, "__version__", "installed"))'; \
     test -f /usr/share/omarchy/version && echo "Omarchy version: $(cat /usr/share/omarchy/version)"; \
     rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* /tmp/*
+
+COPY vendor/wlrctl /tmp/wlrctl
+RUN set -euo pipefail; \
+    cd /tmp/wlrctl; \
+    for proto in virtual-keyboard-unstable-v1 wlr-virtual-pointer-unstable-v1 wlr-foreign-toplevel-management-unstable-v1 wlr-output-management-unstable-v1; do \
+      wayland-scanner private-code "protocol/${proto}.xml" "${proto}-protocol.c"; \
+      wayland-scanner client-header "protocol/${proto}.xml" "include/${proto}-client-protocol.h"; \
+    done; \
+    gcc -O2 -std=c11 -DWLRCTL_VERSION='"0.2.2"' -DMEMFD_CREATE -Iinclude \
+      main.c ascii_raw_keymap.c keyboard.c pointer.c toplevel.c output.c util.c \
+      virtual-keyboard-unstable-v1-protocol.c \
+      wlr-virtual-pointer-unstable-v1-protocol.c \
+      wlr-foreign-toplevel-management-unstable-v1-protocol.c \
+      wlr-output-management-unstable-v1-protocol.c \
+      $(pkg-config --cflags --libs wayland-client xkbcommon) \
+      -o /usr/bin/wlrctl; \
+    chmod 0755 /usr/bin/wlrctl; \
+    /usr/bin/wlrctl --version; \
+    rm -rf /tmp/wlrctl
 
 # 3. Pre-create the unprivileged `cloudron` gateway user and 256 isolated desktop pool users
 #    (`omabox000`..`omabox255`, UID/GID 2000..2255) at build time so Cloudron's --read-only
