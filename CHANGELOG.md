@@ -2,6 +2,13 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.3.0] - 2026-12-23
+
+- **Scoped Personal API Tokens (`kdk_`) & API/MCP UI Modal:** Adds SHA-256 hashed personal access tokens (`/app/data/tokens.json`, `0600`) with `read < exec < full` scopes, OIDC-gated `/api/tokens` management, and a top-bar **API / MCP** modal for connecting external AI agents (including [Rakazo for Cloudron](https://github.com/patattzel/rakazo-cloudron)).
+- **Per-Bot Workspace Isolation (`X-Kerndesk-Workspace`) & Wayland Automation APIs:** Adds privilege-separated (`setpriv --no-new-privs`) endpoints for `POST /api/desktop/exec` (JSON + NDJSON streaming), `GET|POST /api/desktop/files` (scoped to `~/Workspaces/<slug>`), `POST /api/desktop/screenshot` (`grim` PNG + active window via compiled MIT `wlrctl`), `POST /api/desktop/actions` (pointer, scroll, keyboard via `wtype`, clipboard via `wl-copy`, launch/focus), and `WS /api/desktop/pty` (raw and Rakazo binary framing).
+- **Streamable HTTP MCP (`2025-03-26`) at `/mcp`:** Exposes 9 desktop, GUI, shell, and file tools (`kerndesk_status`, `kerndesk_start`, `kerndesk_stop`, `kerndesk_screenshot`, `kerndesk_actions`, `kerndesk_exec`, `kerndesk_list_files`, `kerndesk_read_file`, `kerndesk_write_file`) with multi-part `image/png` vision observations.
+- **Reproducible Base Image Pin & Vendored `wlrctl`:** Pins `baseimage-selkies:arch` to the Omarchy 4.6 Python 3.13 ABI digest and builds vendored MIT `wlrctl` `v0.2.2` natively in the container image.
+
 ## [0.2.3] - 2026-12-02
 
 - **Native File Open/Save Dialogs (`xdg-desktop-portal-gtk`):** Installs and runs `xdg-desktop-portal` + `xdg-desktop-portal-gtk` on each user's private D-Bus + Wayland session (`org.freedesktop.portal.FileChooser`, verified live in CI), fixing file saving in **Omawrite** and file opening in **Omaview** and **Chromium**.
