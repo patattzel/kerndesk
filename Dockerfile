@@ -13,7 +13,7 @@ COPY scripts/cloudron-versions.mjs ./scripts/cloudron-versions.mjs
 RUN mkdir -p public && cp logo.png public/logo.png
 RUN npm run build && npm prune --omit=dev
 
-FROM ghcr.io/linuxserver/baseimage-selkies:arch AS with-omarchy
+FROM ghcr.io/linuxserver/baseimage-selkies:arch@sha256:929ce2762f90744529d9847eee8d076d16847a0c43b68193bf69e18278842c17 AS with-omarchy
 
 ARG OMARCHY_CHANNEL=rc
 ENV OMARCHY_CHANNEL=${OMARCHY_CHANNEL} \
