@@ -13,7 +13,7 @@ COPY scripts/cloudron-versions.mjs ./scripts/cloudron-versions.mjs
 RUN mkdir -p public && cp logo.png public/logo.png
 RUN npm run build && npm prune --omit=dev
 
-FROM ghcr.io/linuxserver/baseimage-selkies:arch AS with-omarchy
+FROM ghcr.io/linuxserver/baseimage-selkies:arch@sha256:929ce2762f90744529d9847eee8d076d16847a0c43b68193bf69e18278842c17 AS with-omarchy
 
 ARG OMARCHY_CHANNEL=rc
 ENV OMARCHY_CHANNEL=${OMARCHY_CHANNEL} \
@@ -120,6 +120,35 @@ RUN set -euo pipefail; \
     /lsiopy/bin/python -c 'import selkies, pixelflux, pcmflux; print("Selkies OK:", getattr(selkies, "__version__", "installed"))'; \
     test -f /usr/share/omarchy/version && echo "Omarchy version: $(cat /usr/share/omarchy/version)"; \
     rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* /tmp/*
+
+COPY vendor/wlrctl /tmp/wlrctl
+RUN set -euo pipefail; \
+    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Sy --noconfirm --needed \
+      gcc \
+      pkgconf \
+      wayland \
+      libxkbcommon \
+      wl-clipboard; \
+    if ! command -v wtype >/dev/null 2>&1; then \
+      OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed wtype; \
+    fi; \
+    cd /tmp/wlrctl; \
+    for proto in virtual-keyboard-unstable-v1 wlr-virtual-pointer-unstable-v1 wlr-foreign-toplevel-management-unstable-v1 wlr-output-management-unstable-v1; do \
+      wayland-scanner private-code "protocol/${proto}.xml" "${proto}-protocol.c"; \
+      wayland-scanner client-header "protocol/${proto}.xml" "include/${proto}-client-protocol.h"; \
+    done; \
+    gcc -O2 -std=c11 -DWLRCTL_VERSION='"0.2.2"' -DMEMFD_CREATE -Iinclude \
+      main.c ascii_raw_keymap.c keyboard.c pointer.c toplevel.c output.c util.c \
+      virtual-keyboard-unstable-v1-protocol.c \
+      wlr-virtual-pointer-unstable-v1-protocol.c \
+      wlr-foreign-toplevel-management-unstable-v1-protocol.c \
+      wlr-output-management-unstable-v1-protocol.c \
+      $(pkg-config --cflags --libs wayland-client xkbcommon) \
+      -o /usr/bin/wlrctl; \
+    chmod 0755 /usr/bin/wlrctl; \
+    /usr/bin/wlrctl --version; \
+    command -v wtype >/dev/null && command -v wl-copy >/dev/null && command -v grim >/dev/null; \
+    rm -rf /tmp/wlrctl /var/cache/pacman/pkg/* /var/lib/pacman/sync/* /tmp/*
 
 # 3. Pre-create the unprivileged `cloudron` gateway user and 256 isolated desktop pool users
 #    (`omabox000`..`omabox255`, UID/GID 2000..2255) at build time so Cloudron's --read-only

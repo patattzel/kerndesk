@@ -1,6 +1,7 @@
 import "./styles.css";
 
 type CompositorChoice = "auto" | "labwc" | "hyprland";
+type TokenScope = "read" | "exec" | "full";
 
 interface SessionInfo {
   storageId: string;
@@ -39,6 +40,16 @@ interface DesktopStatus {
   omarchyVersion?: string;
 }
 
+interface ApiTokenSummary {
+  id: string;
+  name: string;
+  prefix: string;
+  scope: TokenScope;
+  createdAt: string;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+}
+
 const el = {
   topbar: document.getElementById("topbar") as HTMLElement,
   showBarBtn: document.getElementById("show-bar-btn") as HTMLButtonElement,
@@ -48,6 +59,7 @@ const el = {
   statusLabel: document.getElementById("status-label") as HTMLElement,
   themeSelect: document.getElementById("theme-select") as HTMLSelectElement,
   compositorSelect: document.getElementById("compositor-select") as HTMLSelectElement,
+  apiBtn: document.getElementById("api-btn") as HTMLButtonElement,
   fullscreenBtn: document.getElementById("fullscreen-btn") as HTMLButtonElement,
   restartBtn: document.getElementById("restart-btn") as HTMLButtonElement,
   stopBtn: document.getElementById("stop-btn") as HTMLButtonElement,
@@ -63,12 +75,29 @@ const el = {
   launchTheme: document.getElementById("launch-theme") as HTMLSelectElement,
   launchBtn: document.getElementById("launch-btn") as HTMLButtonElement,
   errorBanner: document.getElementById("error-banner") as HTMLElement,
+  apiModal: document.getElementById("api-modal") as HTMLElement,
+  apiCloseBtn: document.getElementById("api-close-btn") as HTMLButtonElement,
+  apiError: document.getElementById("api-error") as HTMLElement,
+  tokenForm: document.getElementById("token-form") as HTMLFormElement,
+  tokenNameInput: document.getElementById("token-name-input") as HTMLInputElement,
+  tokenScopeSelect: document.getElementById("token-scope-select") as HTMLSelectElement,
+  tokenTtlSelect: document.getElementById("token-ttl-select") as HTMLSelectElement,
+  tokenCreateBtn: document.getElementById("token-create-btn") as HTMLButtonElement,
+  tokenCreatedBox: document.getElementById("token-created-box") as HTMLElement,
+  tokenCreatedValue: document.getElementById("token-created-value") as HTMLElement,
+  copyTokenBtn: document.getElementById("copy-token-btn") as HTMLButtonElement,
+  tokenList: document.getElementById("token-list") as HTMLElement,
+  mcpSnippet: document.getElementById("mcp-snippet") as HTMLElement,
+  rakazoSnippet: document.getElementById("rakazo-snippet") as HTMLElement,
+  copyMcpBtn: document.getElementById("copy-mcp-btn") as HTMLButtonElement,
+  copyRakazoBtn: document.getElementById("copy-rakazo-btn") as HTMLButtonElement,
 };
 
 let currentStatus: DesktopStatus = { state: "stopped" };
 let userStoppedExplicitly = false;
 let busy = false;
 let pollTimer: number | null = null;
+let lastMintedToken: string | null = null;
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; status: number; data: T }> {
   const res = await fetch(url, {
@@ -296,6 +325,163 @@ async function toggleFullscreen() {
   }
 }
 
+function updateIntegrationSnippets() {
+  const origin = window.location.origin;
+  const tokenPlaceholder = lastMintedToken ?? "kdk_YOUR_API_TOKEN";
+  el.mcpSnippet.textContent = JSON.stringify(
+    {
+      mcpServers: {
+        kerndesk: {
+          type: "http",
+          url: `${origin}/mcp`,
+          headers: {
+            Authorization: `Bearer ${tokenPlaceholder}`,
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
+  el.rakazoSnippet.textContent = [
+    `KERNDESK_URL=${origin}`,
+    `KERNDESK_API_TOKEN=${tokenPlaceholder}`,
+  ].join("\n");
+}
+
+async function copyWithFeedback(button: HTMLButtonElement, text: string, defaultLabel: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied!";
+    window.setTimeout(() => {
+      button.textContent = defaultLabel;
+    }, 1500);
+  } catch {
+    // fallback if clipboard blocked
+  }
+}
+
+function renderTokenList(list: ApiTokenSummary[]) {
+  el.tokenList.innerHTML = "";
+  if (list.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "token-empty";
+    empty.textContent = "No API tokens created yet. Generate one above to connect Rakazo or an MCP client.";
+    el.tokenList.appendChild(empty);
+    return;
+  }
+
+  for (const item of list) {
+    const row = document.createElement("div");
+    row.className = "token-row";
+
+    const meta = document.createElement("div");
+    meta.className = "token-meta";
+
+    const nameEl = document.createElement("strong");
+    nameEl.textContent = item.name;
+    meta.appendChild(nameEl);
+
+    const scopeEl = document.createElement("span");
+    scopeEl.className = "pill pill-accent";
+    scopeEl.textContent = item.scope;
+    meta.appendChild(scopeEl);
+
+    const prefixEl = document.createElement("span");
+    prefixEl.className = "token-prefix";
+    prefixEl.textContent = `${item.prefix}…`;
+    meta.appendChild(prefixEl);
+
+    const dateEl = document.createElement("span");
+    dateEl.className = "token-prefix";
+    const createdDate = new Date(item.createdAt).toLocaleDateString();
+    dateEl.textContent = item.lastUsedAt
+      ? `created ${createdDate} · used ${new Date(item.lastUsedAt).toLocaleDateString()}`
+      : `created ${createdDate}`;
+    meta.appendChild(dateEl);
+
+    const revokeBtn = document.createElement("button");
+    revokeBtn.type = "button";
+    revokeBtn.className = "btn btn-ghost btn-danger";
+    revokeBtn.textContent = "Revoke";
+    revokeBtn.addEventListener("click", () => {
+      void revokeApiToken(item.id);
+    });
+
+    row.appendChild(meta);
+    row.appendChild(revokeBtn);
+    el.tokenList.appendChild(row);
+  }
+}
+
+async function refreshTokens() {
+  el.apiError.hidden = true;
+  const res = await fetchJson<{ tokens?: ApiTokenSummary[]; error?: string }>("/api/tokens");
+  if (!res.ok) {
+    el.apiError.textContent = res.data.error || "Failed to load API tokens.";
+    el.apiError.hidden = false;
+    return;
+  }
+  renderTokenList(res.data.tokens ?? []);
+}
+
+async function createApiToken(event: SubmitEvent) {
+  event.preventDefault();
+  const name = el.tokenNameInput.value.trim();
+  if (!name) return;
+
+  el.apiError.hidden = true;
+  el.tokenCreateBtn.disabled = true;
+  try {
+    const ttlDays = Number.parseInt(el.tokenTtlSelect.value, 10);
+    const res = await fetchJson<{ token?: string; summary?: ApiTokenSummary; error?: string }>("/api/tokens", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        scope: el.tokenScopeSelect.value as TokenScope,
+        ttlDays: ttlDays > 0 ? ttlDays : null,
+      }),
+    });
+    if (!res.ok || !res.data.token) {
+      el.apiError.textContent = res.data.error || "Failed to create API token.";
+      el.apiError.hidden = false;
+      return;
+    }
+    lastMintedToken = res.data.token;
+    el.tokenCreatedValue.textContent = res.data.token;
+    el.tokenCreatedBox.hidden = false;
+    el.tokenNameInput.value = "";
+    updateIntegrationSnippets();
+    await refreshTokens();
+  } finally {
+    el.tokenCreateBtn.disabled = false;
+  }
+}
+
+async function revokeApiToken(tokenId: string) {
+  el.apiError.hidden = true;
+  const res = await fetchJson<{ ok?: boolean; error?: string }>(`/api/tokens/${encodeURIComponent(tokenId)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) {
+    el.apiError.textContent = res.data.error || "Failed to revoke API token.";
+    el.apiError.hidden = false;
+    return;
+  }
+  await refreshTokens();
+}
+
+function openApiModal() {
+  updateIntegrationSnippets();
+  el.apiModal.hidden = false;
+  void refreshTokens();
+  window.setTimeout(() => el.tokenNameInput.focus(), 50);
+}
+
+function closeApiModal() {
+  el.apiModal.hidden = true;
+}
+
 function wireEvents() {
   el.launchBtn.addEventListener("click", () => {
     void startDesktop(
@@ -331,6 +517,44 @@ function wireEvents() {
     }
   });
 
+  el.apiBtn.addEventListener("click", () => {
+    openApiModal();
+  });
+
+  el.apiCloseBtn.addEventListener("click", () => {
+    closeApiModal();
+  });
+
+  el.apiModal.addEventListener("click", event => {
+    if (event.target === el.apiModal) {
+      closeApiModal();
+    }
+  });
+
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !el.apiModal.hidden) {
+      closeApiModal();
+    }
+  });
+
+  el.tokenForm.addEventListener("submit", event => {
+    void createApiToken(event);
+  });
+
+  el.copyTokenBtn.addEventListener("click", () => {
+    if (lastMintedToken) {
+      void copyWithFeedback(el.copyTokenBtn, lastMintedToken, "Copy Token");
+    }
+  });
+
+  el.copyMcpBtn.addEventListener("click", () => {
+    void copyWithFeedback(el.copyMcpBtn, el.mcpSnippet.textContent || "", "Copy JSON");
+  });
+
+  el.copyRakazoBtn.addEventListener("click", () => {
+    void copyWithFeedback(el.copyRakazoBtn, el.rakazoSnippet.textContent || "", "Copy Env");
+  });
+
   el.fullscreenBtn.addEventListener("click", () => {
     void toggleFullscreen();
   });
@@ -357,6 +581,7 @@ async function pollStatus() {
     if (res.status === 401) {
       el.topbar.hidden = true;
       el.showBarBtn.hidden = true;
+      closeApiModal();
       unmountDesktopFrame();
       setPanels("auth");
       return;
