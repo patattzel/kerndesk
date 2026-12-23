@@ -5,6 +5,10 @@ set -euo pipefail
 export PATH="/usr/local/bin:/usr/share/omarchy/bin:/usr/bin:/bin"
 export XDG_DATA_DIRS="/usr/local/share:/usr/share"
 
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -n "${WAYLAND_DISPLAY:-}" ]; then
+  printf '%s\n' "${WAYLAND_DISPLAY}" > "${XDG_RUNTIME_DIR}/app-wayland-display"
+fi
+
 THEME_STATE="${HOME}/.config/kerndesk-theme.env"
 if [ -f "${THEME_STATE}" ]; then
   # shellcheck disable=SC1090

@@ -3,8 +3,14 @@ import type { IncomingMessage } from "node:http";
 import net from "node:net";
 import type { Duplex } from "node:stream";
 import type { Request, Response } from "express";
-import type { Session } from "./auth.js";
-import type { DesktopBackend } from "./spawner-protocol.js";
+import { WebSocket, WebSocketServer } from "ws";
+import type { AuthContext, Session } from "./auth.js";
+import {
+  isValidWorkspaceSlug,
+  SpawnerError,
+  type DesktopBackend,
+} from "./spawner-protocol.js";
+import { hasTokenScope } from "./tokens.js";
 
 export interface ActivityEntry {
   activeClients: number;
@@ -136,29 +142,243 @@ function writeHttpError(socket: Duplex, statusCode: number, reason: string): voi
   socket.destroy();
 }
 
+export function encodePtyInputFrame(payload: Buffer): Buffer {
+  const frame = Buffer.allocUnsafe(5 + payload.length);
+  frame.writeUInt8(0, 0);
+  frame.writeUInt32BE(payload.length, 1);
+  payload.copy(frame, 5);
+  return frame;
+}
+
+export function encodePtyResizeFrame(cols: number, rows: number): Buffer {
+  const safeCols = Math.min(1000, Math.max(1, Math.round(cols) || 80));
+  const safeRows = Math.min(1000, Math.max(1, Math.round(rows) || 24));
+  const frame = Buffer.allocUnsafe(9);
+  frame.writeUInt8(1, 0);
+  frame.writeUInt32BE(4, 1);
+  frame.writeUInt16BE(safeCols, 5);
+  frame.writeUInt16BE(safeRows, 7);
+  return frame;
+}
+
 export function createDesktopUpgradeHandler(options: {
+  authenticate?: (req: Pick<IncomingMessage, "headers">) => Promise<AuthContext | null>;
   readSession: (req: Request) => Promise<Session | null>;
   backend: DesktopBackend;
   activity: ActivityTracker;
   expectedOrigin: string | null;
 }) {
+  const ptyWss = new WebSocketServer({
+    noServer: true,
+    perMessageDeflate: false,
+    maxPayload: 1024 * 1024,
+  });
+
+  const resolveAuth = async (req: IncomingMessage): Promise<AuthContext | null> => {
+    if (options.authenticate) {
+      return options.authenticate(req);
+    }
+    const session = await options.readSession(req as unknown as Request);
+    return session ? { session, authKind: "session" } : null;
+  };
+
   return async (req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> => {
-    const urlPath = (req.url || "").split("?")[0];
+    socket.on("error", () => {});
+    const parsedUrl = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    const urlPath = parsedUrl.pathname;
+
+    // 1. Privilege-separated interactive PTY WebSocket (`WS /api/desktop/pty`)
+    if (urlPath === "/api/desktop/pty") {
+      const authCtx = await resolveAuth(req);
+      if (authCtx?.authKind === "token") {
+        if (!hasTokenScope(authCtx.tokenScope, "exec")) {
+          writeHttpError(socket, 403, "Forbidden");
+          return;
+        }
+      } else {
+        if (!isAllowedOrigin(req, options.expectedOrigin, Boolean(options.expectedOrigin))) {
+          writeHttpError(socket, 403, "Forbidden");
+          return;
+        }
+        if (!authCtx) {
+          writeHttpError(socket, 401, "Unauthorized");
+          return;
+        }
+      }
+
+      if (!options.backend.openPty) {
+        writeHttpError(socket, 501, "Not Implemented");
+        return;
+      }
+
+      const rawWsHeader = req.headers["x-kerndesk-workspace"];
+      const wsSlug = Array.isArray(rawWsHeader) ? rawWsHeader[0] : rawWsHeader;
+      let workspace: string | undefined;
+      if (wsSlug !== undefined && wsSlug.trim() !== "") {
+        if (!isValidWorkspaceSlug(wsSlug.trim())) {
+          writeHttpError(socket, 400, "Invalid X-Kerndesk-Workspace");
+          return;
+        }
+        workspace = wsSlug.trim();
+      }
+
+      const cwd = parsedUrl.searchParams.get("cwd") || undefined;
+      const colsParam = Number.parseInt(parsedUrl.searchParams.get("cols") || "120", 10);
+      const rowsParam = Number.parseInt(parsedUrl.searchParams.get("rows") || "36", 10);
+      const framing = parsedUrl.searchParams.get("framing") === "rakazo" ? "rakazo" : "raw";
+
+      let ptySocketPath: string;
+      try {
+        const opened = await options.backend.openPty(authCtx.session.storageId, authCtx.session.name, {
+          cwd,
+          workspace,
+          cols: Number.isFinite(colsParam) ? colsParam : 120,
+          rows: Number.isFinite(rowsParam) ? rowsParam : 36,
+        });
+        ptySocketPath = opened.ptySocketPath;
+      } catch (err) {
+        const status = err instanceof SpawnerError ? err.code : 503;
+        writeHttpError(socket, status, err instanceof Error ? err.message : "PTY Unavailable");
+        return;
+      }
+
+      const upstream = net.createConnection({ path: ptySocketPath });
+      let tracked = false;
+      let activeWs: WebSocket | null = null;
+
+      const cleanup = () => {
+        if (tracked) {
+          tracked = false;
+          options.activity.clientDisconnected(authCtx.session.storageId);
+        }
+        if (activeWs && activeWs.readyState === WebSocket.OPEN) {
+          try {
+            activeWs.close();
+          } catch {
+            // ignore
+          }
+        }
+        upstream.destroy();
+        if (!socket.destroyed) socket.destroy();
+      };
+
+      upstream.once("connect", () => {
+        if (socket.destroyed) {
+          upstream.destroy();
+          return;
+        }
+        tracked = true;
+        options.activity.clientConnected(authCtx.session.storageId);
+
+        ptyWss.handleUpgrade(req, socket, head, ws => {
+          activeWs = ws;
+
+          upstream.on("data", (chunk: Buffer) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(chunk, { binary: true });
+            }
+          });
+
+          ws.on("message", (rawData, isBinary) => {
+            if (upstream.destroyed) return;
+            options.activity.touch(authCtx.session.storageId);
+
+            if (framing === "rakazo" && isBinary) {
+              const buf = Buffer.isBuffer(rawData)
+                ? rawData
+                : Array.isArray(rawData)
+                  ? Buffer.concat(rawData)
+                  : Buffer.from(rawData);
+              upstream.write(buf);
+              return;
+            }
+
+            if (!isBinary) {
+              const text = rawData.toString();
+              if (text.startsWith("{")) {
+                try {
+                  const ctrl = JSON.parse(text) as {
+                    type?: unknown;
+                    cols?: unknown;
+                    rows?: unknown;
+                    data?: unknown;
+                  };
+                  if (
+                    ctrl.type === "resize" &&
+                    typeof ctrl.cols === "number" &&
+                    typeof ctrl.rows === "number"
+                  ) {
+                    upstream.write(encodePtyResizeFrame(ctrl.cols, ctrl.rows));
+                    return;
+                  }
+                  if (ctrl.type === "input" && typeof ctrl.data === "string") {
+                    if (ctrl.data.length > 0) {
+                      upstream.write(encodePtyInputFrame(Buffer.from(ctrl.data, "utf8")));
+                    }
+                    return;
+                  }
+                } catch {
+                  // treat non-JSON starting with '{' as literal stdin keystrokes
+                }
+              }
+              if (text.length > 0) {
+                upstream.write(encodePtyInputFrame(Buffer.from(text, "utf8")));
+              }
+              return;
+            }
+
+            const buf = Buffer.isBuffer(rawData)
+              ? rawData
+              : Array.isArray(rawData)
+                ? Buffer.concat(rawData)
+                : Buffer.from(rawData);
+            if (buf.length > 0) {
+              upstream.write(encodePtyInputFrame(buf));
+            }
+          });
+
+          ws.on("close", cleanup);
+          ws.on("error", cleanup);
+        });
+      });
+
+      upstream.on("error", () => {
+        if (!tracked) {
+          writeHttpError(socket, 502, "Bad Gateway");
+        } else {
+          cleanup();
+        }
+      });
+
+      upstream.on("close", cleanup);
+      socket.on("close", cleanup);
+      return;
+    }
+
+    // 2. Selkies WebCodecs desktop WebSocket proxy (`/desktop/api*`)
     if (!urlPath.startsWith("/desktop/api")) {
       writeHttpError(socket, 404, "Not Found");
       return;
     }
 
-    if (!isAllowedOrigin(req, options.expectedOrigin, true)) {
-      writeHttpError(socket, 403, "Forbidden");
-      return;
+    const authCtx = await resolveAuth(req);
+    if (authCtx?.authKind === "token") {
+      if (!hasTokenScope(authCtx.tokenScope, "exec")) {
+        writeHttpError(socket, 403, "Forbidden");
+        return;
+      }
+    } else {
+      if (!isAllowedOrigin(req, options.expectedOrigin, true)) {
+        writeHttpError(socket, 403, "Forbidden");
+        return;
+      }
+      if (!authCtx) {
+        writeHttpError(socket, 401, "Unauthorized");
+        return;
+      }
     }
 
-    const session = await options.readSession(req as unknown as Request);
-    if (!session) {
-      writeHttpError(socket, 401, "Unauthorized");
-      return;
-    }
+    const session = authCtx.session;
 
     let socketPath: string | null;
     try {
@@ -219,6 +439,5 @@ export function createDesktopUpgradeHandler(options: {
 
     upstream.on("close", cleanup);
     socket.on("close", cleanup);
-    socket.on("error", cleanup);
   };
 }

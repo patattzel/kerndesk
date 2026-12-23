@@ -34,6 +34,14 @@ EOF
   chmod 0644 "${DATA_DIR}/config.env"
 fi
 
+# Pre-create the SHA-256 API token store owned exclusively by the unprivileged `cloudron`
+# gateway (`0600`) so `DATA_DIR` itself can remain `0755 root:root` (protecting `users.json`).
+if [ ! -f "${DATA_DIR}/tokens.json" ]; then
+  printf '{"version":1,"tokens":[]}\n' > "${DATA_DIR}/tokens.json"
+fi
+chown cloudron:cloudron "${DATA_DIR}/tokens.json"
+chmod 0600 "${DATA_DIR}/tokens.json"
+
 export KERNDESK_DATA_DIR="${DATA_DIR}"
 export KERNDESK_RUN_DIR="${RUN_DIR}"
 export KERNDESK_SPAWNER_SOCKET="${SPAWNER_SOCK}"

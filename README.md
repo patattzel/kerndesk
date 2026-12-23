@@ -56,6 +56,57 @@ Optional defaults can be customized via Cloudron File Manager in `/app/data/conf
 
 Tip: Click **Fullscreen** in the top bar to enable browser Keyboard Lock (`navigator.keyboard.lock`) so `Super`, `Alt+Tab`, and `Ctrl+W` pass directly into Omarchy.
 
+## AI Agents, Scoped API Tokens (`kdk_`), MCP & Rakazo Integration
+
+Logged-in Cloudron users can click **API / MCP** in the KernDesk top bar to mint scoped `kdk_...` API tokens (stored as SHA-256 hashes in `/app/data/tokens.json` `0600`, strictly bound to that user's isolated `omaboxNNN` account and never able to mint new tokens).
+
+### Token Scopes
+
+| Scope | Permitted Operations |
+| --- | --- |
+| `read` | `GET /api/desktop/status`, `GET /api/desktop/themes`, `GET /api/desktop/files` (`list` & `read`), `POST /api/desktop/screenshot`, `GET /desktop/api/*`, and read-only MCP tools |
+| `exec` | Everything in `read` plus `POST /api/desktop/{start,restart,stop,theme}`, `POST /api/desktop/exec` (JSON & streaming `application/x-ndjson`), `POST /api/desktop/files`, `POST /api/desktop/actions`, `WS /api/desktop/pty`, Selkies WebSocket proxy, and all MCP tools |
+| `full` | Full user-scoped desktop & workspace automation |
+
+Pass `Authorization: Bearer kdk_...` on any API, WebSocket, or `/mcp` request. You can also pass an optional `X-Kerndesk-Workspace: <slug>` header (`^[a-zA-Z0-9._-]{1,64}$`) to chroot relative `exec`, `files`, and `pty` paths to `~/Workspaces/<slug>` (auto-created inside your private home directory with symlink escape protection).
+
+### REST & WebSocket Automation Endpoints
+
+- `GET /api/desktop/status` — Inspect desktop state, active compositor (`labwc` / `hyprland`), theme, and active client count.
+- `POST /api/desktop/start` / `POST /api/desktop/stop` / `POST /api/desktop/restart` — Manage the Wayland desktop lifecycle.
+- `POST /api/desktop/exec` — Run `{ argv?: string[], command?: string, cwd?: string, env?: Record<string, string>, timeoutMs?: number, autoStart?: boolean, stream?: boolean }` unprivileged as `omaboxNNN` with `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, and `PULSE_SERVER`. Returns `{ stdout, stderr, code }` or streams `application/x-ndjson` (`{"type":"stdout"|"stderr"|"exit"}`) when `stream: true` or `Accept: application/x-ndjson`.
+- `GET /api/desktop/files?path=...&mode=list|read&maxBytes=...` & `POST /api/desktop/files` (`{ path, content: "<base64>", executable?: boolean }`) — Confined file listing, reading, and atomic writing up to 16 MiB.
+- `POST /api/desktop/screenshot` — Lossless Wayland PNG capture via `grim` returning `{ image: "<base64>", mimeType: "image/png", width, height, activeWindow? }`.
+- `POST /api/desktop/actions` — Batch Wayland GUI automation (`pointer` move/click/double_click/down/up, `scroll`, `key` chords via `wtype`, `type`, `clipboard` via `wl-copy`, `open`, `launch`, `focus` via `wlrctl`, `wait`, up to 24 steps) with optional `observe: true` post-action screenshot.
+- `WS /api/desktop/pty?cols=120&rows=36&cwd=...` — Interactive PTY login shell as `omaboxNNN` (supports raw stdin + JSON `{"type":"resize","cols":120,"rows":36}` control frames as well as `?framing=rakazo` `[kind:u8][len:u32be][payload]` binary framing).
+
+### Streamable HTTP MCP Server (`/mcp`, Protocol `2025-03-26`)
+
+Connect any MCP client (`POST /mcp`, `GET /mcp -> 405`, `DELETE /mcp -> 204`) to expose `kerndesk_status`, `kerndesk_start`, `kerndesk_stop`, `kerndesk_screenshot` (multi-part `{ type: "image", mimeType: "image/png" }` + metadata), `kerndesk_actions`, `kerndesk_exec`, `kerndesk_list_files`, `kerndesk_read_file`, and `kerndesk_write_file`:
+
+```json
+{
+  "mcpServers": {
+    "kerndesk": {
+      "type": "http",
+      "url": "https://kerndesk.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer kdk_YOUR_API_TOKEN"
+      }
+    }
+  }
+}
+```
+
+### Connecting `rakazo-cloudron`
+
+Add your KernDesk URL and `kdk_...` token to `rakazo-cloudron`'s `/app/data/config.env` and restart Rakazo:
+
+```dotenv
+KERNDESK_URL=https://kerndesk.example.com
+KERNDESK_API_TOKEN=kdk_YOUR_API_TOKEN
+```
+
 ## Local Development
 
 ```sh

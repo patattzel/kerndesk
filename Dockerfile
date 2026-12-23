@@ -87,6 +87,9 @@ RUN set -euo pipefail; \
       fuzzel \
       mako \
       cliphist \
+      wl-clipboard \
+      wtype \
+      wlrctl \
       grim \
       slurp \
       chromium \

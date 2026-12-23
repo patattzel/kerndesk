@@ -61,6 +61,10 @@ export SELKIES_MODE=websockets
 export SELKIES_ENABLE_DUAL_MODE=false
 export SELKIES_USE_BROWSER_CURSORS=true
 export SELKIES_ENABLE_RESIZE=true
+export SELKIES_MANUAL_WIDTH="${KERNDESK_INITIAL_WIDTH:-1280}"
+export SELKIES_MANUAL_HEIGHT="${KERNDESK_INITIAL_HEIGHT:-800}"
+export PIXELFLUX_WAYLAND_WIDTH="${KERNDESK_INITIAL_WIDTH:-1280}"
+export PIXELFLUX_WAYLAND_HEIGHT="${KERNDESK_INITIAL_HEIGHT:-800}"
 export SELKIES_USE_CSS_SCALING=true
 export SELKIES_MAC_CMD_AS_CTRL=true
 export SELKIES_ENABLE_CLIPBOARD=true
@@ -98,7 +102,7 @@ cleanup() {
       kill -TERM "${pid}" 2>/dev/null || true
     fi
   done
-  rm -f "${SELKIES_UNIX_SOCKET}"
+  rm -f "${SELKIES_UNIX_SOCKET}" "${XDG_RUNTIME_DIR}/app-wayland-display"
 }
 trap cleanup TERM INT EXIT
 
@@ -183,7 +187,26 @@ export MOZ_ENABLE_WAYLAND=1
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 export XDG_SESSION_TYPE=wayland
 
+# Watch XDG_RUNTIME_DIR in the background to record the inner compositor's Wayland socket
+# (e.g. wayland-0) for both labwc and Hyprland so headless grim/wlrctl/wtype target it reliably.
+record_inner_wayland_display() {
+  local candidate base
+  for _ in $(seq 1 100); do
+    for candidate in "${XDG_RUNTIME_DIR}"/wayland-*; do
+      [ -S "${candidate}" ] || continue
+      base="$(basename "${candidate}")"
+      if [ "${base}" != "${WAYLAND_PARENT}" ]; then
+        printf '%s\n' "${base}" > "${XDG_RUNTIME_DIR}/app-wayland-display"
+        return 0
+      fi
+    done
+    sleep 0.1
+  done
+  return 0
+}
+
 launch_labwc() {
+  rm -f "${XDG_RUNTIME_DIR}/app-wayland-display"
   echo "labwc" > "${XDG_RUNTIME_DIR}/active-compositor"
   unset DISPLAY
   export XDG_CURRENT_DESKTOP="labwc:wlroots"
@@ -198,10 +221,12 @@ launch_labwc() {
 
   labwc -s /usr/local/bin/kerndesk-labwc-autostart.sh &
   DE_PID=$!
+  record_inner_wayland_display &
   wait "${DE_PID}"
 }
 
 launch_hyprland() {
+  rm -f "${XDG_RUNTIME_DIR}/app-wayland-display"
   echo "hyprland" > "${XDG_RUNTIME_DIR}/active-compositor"
   unset DISPLAY
   export XDG_CURRENT_DESKTOP="Hyprland"
@@ -216,6 +241,7 @@ launch_hyprland() {
   START_TS=$(date +%s)
   Hyprland &
   DE_PID=$!
+  record_inner_wayland_display &
   wait "${DE_PID}" || true
   END_TS=$(date +%s)
 
