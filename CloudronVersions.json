@@ -396,6 +396,54 @@
       "creationDate": "Wed, 02 Dec 2026 19:51:52 GMT",
       "ts": "Wed, 02 Dec 2026 19:51:52 GMT",
       "publishState": "published"
+    },
+    "0.3.0": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- **Scoped Personal API Tokens (`kdk_`) & API/MCP UI Modal:** Adds SHA-256 hashed personal access tokens (`/app/data/tokens.json`, `0600`) with `read < exec < full` scopes, OIDC-gated `/api/tokens` management, and a top-bar **API / MCP** modal for connecting external AI agents (including [Rakazo for Cloudron](https://github.com/patattzel/rakazo-cloudron)).\n- **Per-Bot Workspace Isolation (`X-Kerndesk-Workspace`) & Wayland Automation APIs:** Adds privilege-separated (`setpriv --no-new-privs`) endpoints for `POST /api/desktop/exec` (JSON + NDJSON streaming), `GET|POST /api/desktop/files` (scoped to `~/Workspaces/<slug>`), `POST /api/desktop/screenshot` (`grim` PNG + active window via compiled MIT `wlrctl`), `POST /api/desktop/actions` (pointer, scroll, keyboard via `wtype`, clipboard via `wl-copy`, launch/focus), and `WS /api/desktop/pty` (raw and Rakazo binary framing).\n- **Streamable HTTP MCP (`2025-03-26`) at `/mcp`:** Exposes 9 desktop, GUI, shell, and file tools (`kerndesk_status`, `kerndesk_start`, `kerndesk_stop`, `kerndesk_screenshot`, `kerndesk_actions`, `kerndesk_exec`, `kerndesk_list_files`, `kerndesk_read_file`, `kerndesk_write_file`) with multi-part `image/png` vision observations.\n- **Reproducible Base Image Pin & Vendored `wlrctl`:** Pins `baseimage-selkies:arch` to the Omarchy 4.6 Python 3.13 ABI digest and builds vendored MIT `wlrctl` `v0.2.2` natively in the container image.",
+        "version": "0.3.0",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/cb78fc541f3d50ce64245c584e6bff9991dc0a69/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/cb78fc541f3d50ce64245c584e6bff9991dc0a69/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/cb78fc541f3d50ce64245c584e6bff9991dc0a69",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Use the top bar to switch between all 24+ Omarchy 4.6 themes live, switch between **Studio (`labwc`, 60 FPS CPU-friendly)** and **Hyprland**, toggle Fullscreen + Keyboard Lock, or stop your session to free RAM.\n4. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:0635acb1c93488014d52e612b5c4c6de006b50a37f7a1d93ae6c4ceaf69a91a1"
+      },
+      "creationDate": "Wed, 23 Dec 2026 14:00:37 GMT",
+      "ts": "Wed, 23 Dec 2026 14:00:37 GMT",
+      "publishState": "published"
     }
   }
 }
