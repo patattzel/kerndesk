@@ -87,12 +87,6 @@ RUN set -euo pipefail; \
       fuzzel \
       mako \
       cliphist \
-      wl-clipboard \
-      wtype \
-      gcc \
-      pkgconf \
-      wayland \
-      libxkbcommon \
       grim \
       slurp \
       chromium \
@@ -129,6 +123,15 @@ RUN set -euo pipefail; \
 
 COPY vendor/wlrctl /tmp/wlrctl
 RUN set -euo pipefail; \
+    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Sy --noconfirm --needed \
+      gcc \
+      pkgconf \
+      wayland \
+      libxkbcommon \
+      wl-clipboard; \
+    if ! command -v wtype >/dev/null 2>&1; then \
+      OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed wtype; \
+    fi; \
     cd /tmp/wlrctl; \
     for proto in virtual-keyboard-unstable-v1 wlr-virtual-pointer-unstable-v1 wlr-foreign-toplevel-management-unstable-v1 wlr-output-management-unstable-v1; do \
       wayland-scanner private-code "protocol/${proto}.xml" "${proto}-protocol.c"; \
@@ -144,7 +147,8 @@ RUN set -euo pipefail; \
       -o /usr/bin/wlrctl; \
     chmod 0755 /usr/bin/wlrctl; \
     /usr/bin/wlrctl --version; \
-    rm -rf /tmp/wlrctl
+    command -v wtype >/dev/null && command -v wl-copy >/dev/null && command -v grim >/dev/null; \
+    rm -rf /tmp/wlrctl /var/cache/pacman/pkg/* /var/lib/pacman/sync/* /tmp/*
 
 # 3. Pre-create the unprivileged `cloudron` gateway user and 256 isolated desktop pool users
 #    (`omabox000`..`omabox255`, UID/GID 2000..2255) at build time so Cloudron's --read-only
