@@ -1,0 +1,33 @@
+name: Build Omarchy browser guest
+on:
+  push:
+    branches: [feat/omarchy-04]
+    paths:
+      - 'src/guest/**'
+      - 'scripts/build-omarchy.sh'
+      - 'scripts/omarchy-*'
+      - '.github/workflows/guest.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: omarchy-image
+          outputs: type=local,dest=guest
+          cache-from: type=gha,scope=kerndesk-guest
+          cache-to: type=gha,scope=kerndesk-guest,mode=max
+      - run: cd guest && sha256sum *.erofs > SHA256SUMS
+      - uses: actions/upload-artifact@v6
+        with:
+          name: omarchy-arm64
+          path: guest/
+          compression-level: 0
+          retention-days: 2

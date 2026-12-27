@@ -1,0 +1,24 @@
+# Desktop utilities in addition to the Arch ARM and Omarchy session packages.
+btop
+chromium
+folio
+foot
+fuzzel
+fzf
+grim
+inotify-tools
+libwebp-utils
+noto-fonts
+neovim
+omacalc
+omacut
+omaview
+omawrite
+omarchy-nvim
+ripgrep
+slurp
+swaybg
+wl-clipboard
+xdg-desktop-portal-gtk
+xdg-terminal-exec
+xdg-user-dirs
