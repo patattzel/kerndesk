@@ -45,6 +45,11 @@ try {
   });
   assert.equal(nvim.code, 0, "the stock Neovim theme must resolve inside the desktop");
   console.log("Checked unprivileged btop and Neovim theme link");
+  for (const id of ["hype", "omacharts", "omafeed", "omadesign"]) {
+    const check = await post("exec", {argv: ["bash", "-c",
+      `/usr/local/bin/kerndesk-catalog-app ${id} >"$TMPDIR/launch.log" 2>&1 & pid=$!; sleep 6; wlrctl toplevel list; kill $pid; head -c 1000 "$TMPDIR/launch.log"`]});
+    console.log(id,check.stdout,check.stderr);
+  }
   const terminal = async () => (await post("exec", { argv: ["pgrep", "-x", "foot"] })).stdout.trim();
   assert.equal(await terminal(), "");
   await post("actions", {

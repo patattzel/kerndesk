@@ -200,6 +200,27 @@ RUN set -euo pipefail; \
     test -z "$(getcap /usr/bin/btop)"; \
     setpriv --reuid=2000 --regid=2000 --clear-groups --no-new-privs /usr/bin/btop --version
 
+# Install the opt-in apps at build time. Only per-profile entries are visible
+# to the launcher. Never run package management from a desktop session.
+COPY scripts/catalog.sha256 /tmp/catalog.sha256
+RUN <<'EOF'
+set -euo pipefail
+cd /tmp
+while read -r hash archive; do
+  curl -fsSL --retry 4 "https://pkgs.omarchy.org/${OMARCHY_CHANNEL}/x86_64/$archive" -o "$archive"
+done < catalog.sha256
+sha256sum --check catalog.sha256
+export OMARCHY_ALLOW_DIRECT_PACMAN=1
+pacman -Sy --noconfirm --needed vulkan-swrast
+pacman -U --noconfirm --needed ./*.pkg.tar.zst
+mkdir -p /usr/share/kerndesk/catalog
+for entry in hype com.jorgemanrubia.Omacharts io.github.pch.Omafeed omadesign; do
+  mv "/usr/share/applications/$entry.desktop" /usr/share/kerndesk/catalog/
+done
+rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* ./*.pkg.tar.zst catalog.sha256
+EOF
+COPY --chmod=755 scripts/kerndesk-catalog-app.sh /usr/local/bin/kerndesk-catalog-app
+
 WORKDIR /app/code
 COPY --from=builder /app/code/package.json ./
 COPY --from=builder /app/code/node_modules ./node_modules
