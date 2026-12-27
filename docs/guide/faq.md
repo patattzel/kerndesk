@@ -32,6 +32,10 @@ Cloudron sign-in does not unlock the Linux keyring. If you just want a new tab, 
 
 On affected releases, running `btop` from Foot can show `Operation not permitted`. Upgrade to 0.3.3. Its system monitor runs with normal user permissions. Some system metrics may be unavailable inside the container. There is no need to grant the container more privileges.
 
+## Why does btop say the terminal is too small?
+
+The default btop layout needs at least 80 columns and 24 rows. Maximise Foot or add `initial-window-size-chars=90x25` under `[main]` in `~/.config/foot/foot.ini`. Replace an existing size setting instead of adding a duplicate. Reopen btop from the launcher to check the result.
+
 ## Why does LazyVim show a theme error?
 
 Older profiles can have a broken `theme.lua` link pointing into `/etc/skel`. Version 0.3.3 repairs that exact link when the selected Omarchy theme includes `neovim.lua`. Reopen Neovim to load the theme. Custom links and files remain yours to manage.

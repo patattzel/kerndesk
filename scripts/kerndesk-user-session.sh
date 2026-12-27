@@ -162,9 +162,9 @@ if [ "${CURRENT_SKEL_VER}" -lt "${KERNDESK_SKEL_VERSION}" ] 2>/dev/null && [ -d 
   printf '%s\n' "${KERNDESK_SKEL_VERSION}" > "${SKEL_VER_FILE}"
 fi
 
-# Only replace pristine v0.3.0 defaults. Keep edited files, deletions and custom themes.
+# Only replace pristine defaults from earlier versions. Keep edited files, deletions and custom themes.
 skel_version=$(cat "${SKEL_VER_FILE}" 2>/dev/null || true)
-if [ "$skel_version" = 3 ] || [ "$skel_version" = 4 ]; then
+if [[ "$skel_version" =~ ^[345]$ ]]; then
   update_default() {
     local path="${HOME}/.config/$1" tmp
     if [ -f "$path" ] && [ ! -L "$path" ] && [ "$(sha256sum < "$path" | cut -d' ' -f1)" = "$2" ]; then
@@ -173,15 +173,19 @@ if [ "$skel_version" = 3 ] || [ "$skel_version" = 4 ]; then
       mv -f "$tmp" "$path"
     fi
   }
-  update_default waybar/dock.jsonc 2ec358514b651c010bb33358cb02020133026b7b6838daea2c098c0c8d31240d
-  update_default waybar/dock.css c70609384cfc02d757f926a7be4027db2eb2df643545287d28ef5c31cf0baad9
-  update_default labwc/menu.xml d314f80d87b53790e75e28dc3e8c6edb8ac4e358256f0ccbe26c26251a952552
-  update_default labwc/rc.xml 2db727c16feb94664ab44159ed566c3eef7e03eabf64c87329bb91db4a351f06
-  update_default waybar/config.jsonc 07216d757316b95146639c2f8daa3a5ff3d70c2f0f3c7abfcc5642274050f7d3
-  # The v0.3.1 dock and top bar need stylesheet watching as well.
-  update_default waybar/config.jsonc 0801640a5efa42c0a2f750dcfea2f5819a74331baa6a521c7c868095a3036d60
-  update_default waybar/dock.jsonc 067d59ca0f5df18f1cb2247cbfc0e73f37c1a2073c310842e5ab9ee6aaadb7d9
-  printf '5\n' > "${SKEL_VER_FILE}"
+  if [ "$skel_version" != 5 ]; then
+    update_default waybar/dock.jsonc 2ec358514b651c010bb33358cb02020133026b7b6838daea2c098c0c8d31240d
+    update_default waybar/dock.css c70609384cfc02d757f926a7be4027db2eb2df643545287d28ef5c31cf0baad9
+    update_default labwc/menu.xml d314f80d87b53790e75e28dc3e8c6edb8ac4e358256f0ccbe26c26251a952552
+    update_default labwc/rc.xml 2db727c16feb94664ab44159ed566c3eef7e03eabf64c87329bb91db4a351f06
+    update_default waybar/config.jsonc 07216d757316b95146639c2f8daa3a5ff3d70c2f0f3c7abfcc5642274050f7d3
+    # The v0.3.1 dock and top bar need stylesheet watching as well.
+    update_default waybar/config.jsonc 0801640a5efa42c0a2f750dcfea2f5819a74331baa6a521c7c868095a3036d60
+    update_default waybar/dock.jsonc 067d59ca0f5df18f1cb2247cbfc0e73f37c1a2073c310842e5ab9ee6aaadb7d9
+  fi
+  # btop needs at least 80x24 cells even on high-DPI desktops.
+  update_default foot/foot.ini a35f41ead5a1a7ec3eea656addbbd81338db7afce3287aa493d7a7536ce9acdd
+  printf '6\n' > "${SKEL_VER_FILE}"
 fi
 
 # Per-user desktop entries take precedence over system NoDisplay entries.

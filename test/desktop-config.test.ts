@@ -35,7 +35,7 @@ test("v3 desktop migration keeps local edits and deletions, upgrades stock defau
     run();
     assert.equal(readFileSync(current, "utf8"), readFileSync("container/skel/.config/" + stock, "utf8"));
     assert.equal(readFileSync(custom, "utf8"), "/* custom */");
-    assert.equal(readFileSync(version, "utf8").trim(), "5");
+    assert.equal(readFileSync(version, "utf8").trim(), "6");
     assert.throws(() => readFileSync(join(home, ".config/labwc/rc.xml")), { code: "ENOENT" });
     writeFileSync(current, "abc");
     run();
@@ -100,7 +100,7 @@ test("a v4 profile upgrades stock Waybar files for CSS-only theme changes", () =
     execFileSync("bash", ["-euc", script], {
       env: { ...process.env, HOME: home, SKEL_VER_FILE: version },
     });
-    assert.equal(readFileSync(version, "utf8").trim(), "5");
+    assert.equal(readFileSync(version, "utf8").trim(), "6");
     for (const name of names) {
       assert.equal(JSON.parse(readFileSync(join(folder, name), "utf8")).reload_style_on_change, true);
     }
@@ -135,6 +135,31 @@ test("Neovim follows the user's theme and retains custom configuration", () => {
     writeFileSync(plugin, "custom");
     apply();
     assert.equal(readFileSync(plugin, "utf8"), "custom");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the terminal fits btop on stock profiles and keeps custom sizes", () => {
+  const home = mkdtempSync(join(tmpdir(), "kerndesk-foot-"));
+  try {
+    const config = join(home, ".config/foot/foot.ini");
+    const version = join(home, ".kerndesk-skel-version");
+    mkdirSync(dirname(config), { recursive: true });
+    const stock = readFileSync("container/skel/.config/foot/foot.ini", "utf8");
+    assert.match(stock, /^initial-window-size-chars=90x25$/m);
+    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Per-user desktop entries"))
+      .replaceAll("/usr/share/kerndesk/skel", "container/skel");
+    const migrate = (input: string) => {
+      writeFileSync(config, input);
+      writeFileSync(version, "5\n");
+      execFileSync("bash", ["-euc", script], { env: { ...process.env, HOME: home, SKEL_VER_FILE: version } });
+      assert.equal(readFileSync(version, "utf8").trim(), "6");
+      return readFileSync(config, "utf8");
+    };
+    assert.equal(migrate(stock.replace("initial-window-size-chars=90x25\n", "")), stock);
+    const edited = stock.replace("90x25", "120x32");
+    assert.equal(migrate(edited), edited);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
