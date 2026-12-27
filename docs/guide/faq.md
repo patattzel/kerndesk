@@ -16,6 +16,12 @@ Click inside the desktop to focus it. Try the [Ctrl+Alt shortcuts](./shortcuts.m
 
 Search by the launcher name, such as **Write** or **Media Viewer**. Check the desktop context menu. To bring back a stock web link, [restore the launcher](./apps.md#restore-a-launcher). The migration leaves customised menu files in place.
 
+## Can I use sudo to install an Omarchy package?
+
+KernDesk 0.3.x runs a native desktop under your Linux account. All desktop users share the same read-only system image. Use **Apps** to manage your [personal launcher](./apps.md#app-catalog). A maintainer can add other packages when building a new image.
+
+In [KernDesk 0.1.4](https://github.com/patattzel/kerndesk/tree/v0.1.4), the browser ran a separate ARM64 Linux guest through unkernel. Administrator privileges there applied inside the guest. KernDesk switched to native x86_64 sessions in 0.2.0.
+
 ## Why did my windows disappear?
 
 Closing the last connection starts the idle period. The default is 20 minutes. An app update, restart or explicit stop can also end a session. Reopen saved files from Home. See [idle settings](./configuration.md#defaults).

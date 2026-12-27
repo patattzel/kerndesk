@@ -21,6 +21,10 @@ Open **Apps** in the KernDesk toolbar while your desktop is running. If you hid 
 | [OmaFeed](https://github.com/pch/omafeed) | Add an RSS feed you trust and browse its headlines. |
 | [OmaDesign](https://github.com/michaelmonetized/omadesign) | Start a small canvas and try drawing. Large canvases can be slow with software rendering. |
 
+::: warning Reading articles in OmaFeed on 0.3.4
+OmaFeed can fetch feeds and show headlines, then quit when you select an article. This happens on hosts that block the nested namespaces required by WebKit. Use a local feed reader for articles on affected hosts. Keep the browser sandbox and Cloudron security settings enabled.
+:::
+
 These native apps ship in the Cloudron image. The catalog changes shortcuts in your home directory. It needs no downloads, administrator password or restart. Anyone with a desktop account can still run the installed binaries from a terminal. Hiding a shortcut does not restrict access.
 
 **Custom shortcut** means a file already uses that name in `~/.local/share/applications/`. KernDesk leaves it alone. Rename your custom file if you want to use the managed shortcut, then reopen **Apps**.
