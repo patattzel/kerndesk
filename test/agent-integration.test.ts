@@ -248,7 +248,7 @@ const server = http.createServer((req, res) => {
 server.on("upgrade", (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, ws => wss.emit("connection", ws, req));
 });
-server.listen(sock);
+server.listen(sock, () => writeFileSync(process.env.KERNDESK_READY_FILE, "ready"));
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
   );

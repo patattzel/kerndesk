@@ -54,6 +54,7 @@
           <small id="fallback-note" hidden>Hyprland could not start. Studio is running instead.</small>
           <button id="api-btn" class="btn btn-ghost" type="button">API / MCP</button>
           <a class="btn btn-primary" href="/omarchy.html" id="switch-omarchy" hidden>Open Omarchy in browser ↗</a>
+          <button id="reconnect-btn" class="btn btn-ghost" type="button">Reconnect display</button>
           <div class="session-actions">
             <button id="restart-btn" class="btn btn-ghost" type="button">Restart</button>
             <button id="stop-btn" class="btn btn-ghost btn-danger" type="button">Stop</button>
@@ -106,6 +107,15 @@
             <div id="auth-panel" class="panel" hidden>
               <div class="actions">
                 <a class="btn btn-primary btn-lg" href="/auth/login">Sign in with Cloudron</a>
+              </div>
+            </div>
+
+            <div id="paused-panel" class="panel" hidden>
+              <h2 id="paused-title">Studio is open elsewhere</h2>
+              <p class="muted">Move the display to this tab. Your running apps will stay open.</p>
+              <div class="actions">
+                <button id="take-over" class="btn btn-primary btn-lg" type="button">Use Studio here</button>
+                <a class="btn btn-ghost" id="paused-omarchy" href="/omarchy.html" hidden>Open Omarchy in browser ↗</a>
               </div>
             </div>
 

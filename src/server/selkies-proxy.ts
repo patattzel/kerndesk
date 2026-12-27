@@ -14,6 +14,7 @@ import { hasTokenScope } from "./tokens.js";
 
 export interface ActivityEntry {
   activeClients: number;
+  activeDisplays: number;
   lastActiveAt: number;
 }
 
@@ -25,24 +26,22 @@ export class ActivityTracker {
     if (entry) {
       entry.lastActiveAt = Date.now();
     } else {
-      this.entries.set(storageId, { activeClients: 0, lastActiveAt: Date.now() });
+      this.entries.set(storageId, { activeClients: 0, activeDisplays: 0, lastActiveAt: Date.now() });
     }
   }
 
-  clientConnected(storageId: string): void {
-    const entry = this.entries.get(storageId);
-    if (entry) {
-      entry.activeClients += 1;
-      entry.lastActiveAt = Date.now();
-    } else {
-      this.entries.set(storageId, { activeClients: 1, lastActiveAt: Date.now() });
-    }
+  clientConnected(storageId: string, display = false): void {
+    this.touch(storageId);
+    const entry = this.entries.get(storageId)!;
+    entry.activeClients++;
+    if (display) entry.activeDisplays++;
   }
 
-  clientDisconnected(storageId: string): void {
+  clientDisconnected(storageId: string, display = false): void {
     const entry = this.entries.get(storageId);
     if (!entry) return;
     entry.activeClients = Math.max(0, entry.activeClients - 1);
+    if (display) entry.activeDisplays = Math.max(0, entry.activeDisplays - 1);
     entry.lastActiveAt = Date.now();
   }
 
@@ -51,7 +50,7 @@ export class ActivityTracker {
   }
 
   get(storageId: string): ActivityEntry {
-    return this.entries.get(storageId) ?? { activeClients: 0, lastActiveAt: 0 };
+    return this.entries.get(storageId) ?? { activeClients: 0, activeDisplays: 0, lastActiveAt: 0 };
   }
 
   idleUsers(idleTimeoutMs: number, now = Date.now()): string[] {
@@ -398,7 +397,7 @@ export function createDesktopUpgradeHandler(options: {
     const cleanup = () => {
       if (tracked) {
         tracked = false;
-        options.activity.clientDisconnected(session.storageId);
+        options.activity.clientDisconnected(session.storageId, true);
       }
       socket.destroy();
       upstream.destroy();
@@ -406,7 +405,7 @@ export function createDesktopUpgradeHandler(options: {
 
     upstream.once("connect", () => {
       tracked = true;
-      options.activity.clientConnected(session.storageId);
+      options.activity.clientConnected(session.storageId, true);
 
       // Forward the exact HTTP/1.1 upgrade request without Cookie or Authorization headers.
       const lines: string[] = [`${req.method || "GET"} ${req.url || "/desktop/api/websockets"} HTTP/1.1`];

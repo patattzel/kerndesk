@@ -5,12 +5,17 @@ set -euo pipefail
 FLAGS=(
   --no-sandbox
   --disable-dev-shm-usage
-  --disable-gpu-sandbox
   --ozone-platform-hint=auto
   --enable-features=UseOzonePlatform,WaylandWindowDecorations
   --no-first-run
   --no-default-browser-check
 )
+
+# Keep a bare launcher click separate from the saved profile and its keyring.
+# Explicit Chromium arguments and the opt-in profile setting retain normal behaviour.
+if [ "$#" -eq 0 ] && [ -n "${XDG_RUNTIME_DIR:-}" ] && [ "${KERNDESK_CHROMIUM_PROFILE:-}" != persistent ]; then
+  FLAGS+=(--guest "--user-data-dir=$XDG_RUNTIME_DIR/chromium-guest")
+fi
 
 # Avoid GPU command-buffer errors on CPU-only Cloudron servers without a writable DRI render node.
 HAS_GPU=0

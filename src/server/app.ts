@@ -393,6 +393,7 @@ export function createApp(options: AppOptions = {}): CreatedApp {
         theme: status.theme,
         startedAt: status.startedAt,
         activeClients: act.activeClients,
+        activeDisplays: act.activeDisplays,
         lastActiveAt: act.lastActiveAt ? new Date(act.lastActiveAt).toISOString() : undefined,
         error: status.error,
         omarchyVersion: runtimeConfig.omarchyVersion,

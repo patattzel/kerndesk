@@ -6,6 +6,8 @@ This desktop runs an ARM64 Arch Linux guest with Hyprland on your device. It use
 
 ![Two tiled Foot terminals under the Omarchy bar in Chrome](/browser-vm.png)
 
+On a new image, up to four requests at a time prepare blocks shared by several recorded boots. **MiB prepared** includes blocks served from the browser cache. The total needed depends on what Linux loads. On a metered connection, enable Data Saver if your browser supports it. KernDesk skips speculative reads when the browser reports Save-Data or remembers a successful menu start for this image. A failed prefetch leaves normal on-demand loading available. Only the versioned, read-only system image is eligible.
+
 ## Try the desktop
 
 Click inside the desktop before typing. On a Mac use Option for Alt.

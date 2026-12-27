@@ -2,6 +2,13 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.4.1] - 2026-12-27
+
+- Wait for the nested Wayland desktop before connecting Studio. Recover once from an early labwc bus error while the stream server is alive.
+- Keep an additional Studio tab on standby. Choose **Use Studio here** to move the display, or **Session → Reconnect display** to refresh the stream while keeping apps open.
+- Prepare common read-only Linux image ranges in parallel on the first Omarchy boot and show the amount prepared. Skip this work for Data Saver and previously warmed images.
+- Open a bare Studio Chromium launch in a separate guest profile. Use `KERNDESK_CHROMIUM_PROFILE=persistent chromium` for the existing saved profile. Remove the redundant GPU sandbox switch.
+
 ## [0.4.0] - 2026-12-27
 
 - Choose Omarchy in the browser or keep your native Studio desktop. KernDesk remembers the choice on each device.

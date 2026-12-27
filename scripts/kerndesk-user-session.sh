@@ -100,14 +100,16 @@ export FILE_MANAGER_PATH="${HOME}"
 SELKIES_PID=$!
 
 cleanup() {
-  for pid in "${DE_PID:-}" "${SELKIES_PID:-}" "${PA_PID:-}" "${DBUS_PID:-}"; do
+  for pid in "${PROBE_PID:-}" "${DE_PID:-}" "${SELKIES_PID:-}" "${PA_PID:-}" "${DBUS_PID:-}"; do
     if [ -n "${pid}" ] && kill -0 "${pid}" 2>/dev/null; then
       kill -TERM "${pid}" 2>/dev/null || true
     fi
   done
   rm -f "${SELKIES_UNIX_SOCKET}" "${XDG_RUNTIME_DIR}/app-wayland-display"
+  if [ -n "${KERNDESK_READY_FILE:-}" ]; then rm -f "$KERNDESK_READY_FILE"; fi
 }
-trap cleanup TERM INT EXIT
+trap cleanup EXIT
+trap 'exit 0' TERM INT
 
 # Wait until pixelflux's headless Wayland compositor socket (wayland-1) is actually
 # accepting client connections (not just bound on disk).
@@ -260,22 +262,39 @@ export MOZ_ENABLE_WAYLAND=1
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 export XDG_SESSION_TYPE=wayland
 
-# Watch XDG_RUNTIME_DIR in the background to record the inner compositor's Wayland socket
-# (e.g. wayland-0) for both labwc and Hyprland so headless grim/wlrctl/wtype target it reliably.
+# Probe as the desktop user. The streaming socket can accept clients before
+# Wayland is ready. Do not resize the display during compositor setup.
 record_inner_wayland_display() {
   local candidate base
-  for _ in $(seq 1 100); do
-    for candidate in "${XDG_RUNTIME_DIR}"/wayland-*; do
-      [ -S "${candidate}" ] || continue
-      base="$(basename "${candidate}")"
-      if [ "${base}" != "${WAYLAND_PARENT}" ]; then
-        printf '%s\n' "${base}" > "${XDG_RUNTIME_DIR}/app-wayland-display"
+  for _ in $(seq 1 120); do
+    kill -0 "$DE_PID" 2>/dev/null || return 0
+    for candidate in "$XDG_RUNTIME_DIR"/wayland-*; do
+      [ -S "$candidate" ] || continue
+      base=${candidate##*/}
+      [[ "$base" =~ ^wayland-[0-9]+$ && "$base" != "$WAYLAND_PARENT" ]] || continue
+      if WAYLAND_DISPLAY="$base" timeout 1 wlrctl toplevel list >/dev/null 2>&1; then
+        sleep .35
+        kill -0 "$DE_PID" 2>/dev/null || return 0
+        [ -S "$candidate" ] || continue
+        printf '%s\n' "$base" > "$XDG_RUNTIME_DIR/app-wayland-display"
+        if [ -n "${KERNDESK_READY_FILE:-}" ]; then touch "$KERNDESK_READY_FILE"; fi
         return 0
       fi
     done
-    sleep 0.1
+    sleep .1
   done
-  return 0
+}
+
+wait_for_compositor() {
+  local status=0
+  record_inner_wayland_display &
+  PROBE_PID=$!
+  wait "$DE_PID" || status=$?
+  DE_PID=
+  kill "$PROBE_PID" 2>/dev/null || true
+  wait "$PROBE_PID" 2>/dev/null || true
+  PROBE_PID=
+  return "$status"
 }
 
 launch_labwc() {
@@ -292,10 +311,25 @@ launch_labwc() {
   export WLR_NO_HARDWARE_CURSORS=1
   export LIBGL_ALWAYS_SOFTWARE=1
 
-  labwc -s /usr/local/bin/kerndesk-labwc-autostart.sh &
-  DE_PID=$!
-  record_inner_wayland_display &
-  wait "${DE_PID}"
+  local attempt status started
+  for attempt in 1 2; do
+    started=$SECONDS
+    status=0
+    labwc -s /usr/local/bin/kerndesk-labwc-autostart.sh &
+    DE_PID=$!
+    wait_for_compositor || status=$?
+    # One bounded recovery for the early SIGBUS observed at first resize.
+    # Never loop on a broken desktop or restart an established session.
+    if ((status != 135 || attempt != 1 || SECONDS - started >= 15)); then
+      return "$status"
+    fi
+    kill -0 "$SELKIES_PID" 2>/dev/null || return "$status"
+    echo "[kerndesk-session] Early Studio SIGBUS, retrying the compositor once." >&2
+    df -k /dev/shm >&2 || true
+    rm -f "$XDG_RUNTIME_DIR/app-wayland-display"
+    if [ -n "${KERNDESK_READY_FILE:-}" ]; then rm -f "$KERNDESK_READY_FILE"; fi
+    sleep 1
+  done
 }
 
 launch_hyprland() {
@@ -314,13 +348,15 @@ launch_hyprland() {
   START_TS=$(date +%s)
   Hyprland &
   DE_PID=$!
-  record_inner_wayland_display &
-  wait "${DE_PID}" || true
+  wait_for_compositor || true
   END_TS=$(date +%s)
 
   # If nested Hyprland exited quickly (e.g. unsupported software GL), automatically fall back to labwc.
   if [ $((END_TS - START_TS)) -lt 6 ] && kill -0 "${SELKIES_PID}" 2>/dev/null; then
     echo "[kerndesk-session] Hyprland exited early in nested mode; falling back to Omarchy 4.6 Studio (labwc)." >&2
+    if [ -n "${KERNDESK_READY_FILE:-}" ]; then rm -f "$KERNDESK_READY_FILE"; fi
+    # Allow the parent display to reclaim the old compositor's buffers.
+    sleep .5
     launch_labwc
   fi
 }

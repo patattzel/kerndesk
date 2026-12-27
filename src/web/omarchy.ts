@@ -1,4 +1,5 @@
 import "./omarchy.css";
+import { warmImage } from "./warm-image.js";
 import { createKernel, type KernelHandle } from "unkernel/web";
 import hyprland from "../guest/omarchy/session.lua?raw";
 import desktop from "../guest/omarchy/desktop.sh?raw";
@@ -6,6 +7,7 @@ import { catalog, type AppId } from "../server/catalog-data.js";
 import { CloudOverlaySyncer, DesktopConnection } from "./cloud-desktop.js";
 import { attachDisplay, lockFullscreenKeys, sendKeyChord, LINUX_KEY as key } from "./display.js";
 
+const imageReads = new AbortController();
 const el = (id: string) => document.getElementById(id)!;
 const button = (id: string) => el(id) as HTMLButtonElement;
 const canvas = document.querySelector("canvas")!;
@@ -92,6 +94,7 @@ function autosave() {
   void save().catch(() => {});
 }
 async function release() {
+  imageReads.abort();
   clearInterval(autoSave);
   heartbeat?.();
   detach?.();
@@ -100,12 +103,14 @@ async function release() {
 }
 async function studio() {
   if (busy || stopping) return;
+  imageReads.abort();
   stopping = true;
   controls(false);
   button("studio").disabled = true;
   try {
     if (ready && vm) {
       el("loading").hidden = false;
+      el("hint").textContent = "Keep this tab open until saving completes.";
       phase(3, "Saving your disk…");
       await saveJob;
       if (!exited) {
@@ -280,10 +285,15 @@ async function waitForShell(guest: KernelHandle) {
     ]);
     if (stopping || exited) return;
     if (result.exitCode !== 0) throw new Error("Omarchy shell timed out. Use Ctrl + Alt + D for applications.");
+    imageReads.abort();
+    if (connection?.imageId) {
+      try { localStorage.setItem("kerndesk.warmedImage", connection.imageId); } catch { /* optional cache */ }
+    }
     shellReady = true;
     log("Omarchy menu ready");
     if (el("state").textContent === "Starting menu…") state("Running");
   } catch (err) {
+    imageReads.abort();
     if (stopping || exited) return;
     log(String(err));
     state("Launcher only");
@@ -328,6 +338,15 @@ async function boot() {
   relay.protocol = location.protocol === "https:" ? "wss:" : "ws:";
   relay.searchParams.set("lease", conn.token);
   phase(2, "Booting Arch Linux…");
+  const lastImage = "kerndesk.warmedImage";
+  let warm = false;
+  try { warm = localStorage.getItem(lastImage) === conn.imageId; } catch { /* optional cache */ }
+  const network = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (conn.imageId && !warm && !network?.saveData) {
+    void warmImage(conn.baseImageUrl(), imageReads.signal, bytes => {
+      if (!ready && !stopping) el("hint").textContent = "Linux image · " + Math.floor(bytes / 1048576) + " MiB prepared";
+    });
+  }
   const width = Math.min(1440, Math.max(1024, Math.round(innerWidth / 8) * 8));
   const height = Math.min(960, Math.max(640, Math.round((width * (innerHeight - 42)) / innerWidth / 8) * 8));
   canvas.style.setProperty("--aspect", String(width / height));
@@ -468,6 +487,7 @@ window.addEventListener("beforeunload", (event) => {
   }
 });
 window.addEventListener("pagehide", () => {
+  imageReads.abort();
   void connection?.close().catch(() => {});
 });
 void boot().catch(async (error) => {

@@ -12,6 +12,12 @@ Open **Session → Preferred desktop**. Save your work before confirming a switc
 
 **Studio · fallback** means your preference is still Hyprland, while the current desktop runs labwc. Choose Studio if you want to skip the Hyprland attempt on future starts.
 
+## Move or reconnect the Studio display
+
+Open Studio in a second tab. The first keeps control until you select **Use Studio here** in the new tab. You can switch back the same way. Bringing a waiting tab to the front keeps it on standby. This coordination uses Web Locks in the same browser profile. KernDesk also checks for an existing display on the server when opening Studio from another device. Simultaneous connections from separate browsers can still race.
+
+If the screen is black or frozen, choose **Session → Reconnect display**. This refreshes the stream and keeps your applications open. Use **Restart** only after saving your work. The [browser guest](./browser.md) has a separate single-writer disk lock.
+
 ## Fit the browser
 
 Drag a corner of your browser window. Give the stream a moment to adapt. The KernDesk toolbar takes up part of the available height. Use **▲** to hide it and the tab at the top to bring it back. **Fullscreen** also asks the browser to forward reserved keys where supported.

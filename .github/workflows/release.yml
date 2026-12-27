@@ -49,6 +49,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: node test/studio-tabs.mjs
       - name: Resolve and verify release metadata
         id: meta
         shell: bash

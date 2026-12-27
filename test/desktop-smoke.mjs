@@ -104,6 +104,10 @@ try {
   await catalog.waitFor({ state: "hidden" });
   assert.ok(await previous.evaluate(el => el.isConnected), "adding apps must preserve the stream");
   await page.reload();
+  const take = page.locator("#take-over");
+  await desktop.or(take).filter({ visible: true }).first().waitFor();
+  if (await take.isVisible()) await take.click();
+  await desktop.waitFor();
   for (const name of names) {
     const id = name.toLowerCase();
     await apps.click();
@@ -133,6 +137,17 @@ try {
     assert.ok(await catalog.evaluate(el => el.scrollWidth <= el.clientWidth));
     await button("Close app catalog").click();
   }
+  const second = await page.context().newPage();
+  await second.goto(url.href);
+  await second.locator("#take-over").waitFor();
+  assert.ok(await desktop.isVisible());
+  assert.ok(await second.locator("#desktop-frame").isHidden());
+  await second.locator("#take-over").click();
+  await take.waitFor();
+  await second.locator("#desktop-frame").waitFor();
+  assert.ok(await desktop.isHidden());
+  await second.close();
+  console.log("Verified explicit Studio handoff in the container");
 } finally {
   await browser.close();
 }

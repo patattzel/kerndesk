@@ -8,6 +8,10 @@ Reload the tab after upgrading. In the left Selkies sidebar, check the display s
 
 Your preferred desktop is Hyprland, but it couldn't start in this environment. The session is running Studio. Keep working or save open files and select **Session → Preferred desktop → Studio (labwc)**.
 
+## Why does Studio wait before showing the desktop?
+
+The stream server can be ready while Wayland is still starting. KernDesk waits for a response from the inner compositor before attaching the display. If labwc exits with status 135 in its first 15 seconds while Selkies is alive, KernDesk tries once more. A repeated failure stops the session. Administrators can check the Cloudron log for the retry and shared memory usage. If only the picture is stuck, try [reconnecting the display](./desktop.md#move-or-reconnect-the-studio-display).
+
 ## Why is my shortcut opening a browser tab?
 
 Click inside the desktop to focus it. Try the [Ctrl+Alt shortcuts](./shortcuts.md), or use the desktop context menu. The browser and operating system reserve some key combinations even in fullscreen.
@@ -33,6 +37,8 @@ Closing the last connection starts the idle period. The default is 20 minutes. A
 A read token exposes four tools. For clicks, commands or writing files, review the [permission table](./api-and-mcp.md#tool-permissions) before issuing an exec token. For HTTP 401, check the server URL, token expiry and Authorization header. For HTTP 403, check the requested operation and scope. Opening `/mcp` in a browser sends GET. An authenticated GET can return 405 because tools use POST.
 
 ## Why does Chromium ask to unlock a keyring?
+
+Starting Studio Chromium without arguments opens a guest window with a separate runtime profile. Guest browsing history and sign-ins are temporary. Your saved profile stays in your home folder. Run `KERNDESK_CHROMIUM_PROFILE=persistent chromium` in Foot to open it. Explicit arguments such as a URL also use the regular profile.
 
 Cloudron sign-in does not unlock the Linux keyring. If you just want a new tab, select **Cancel** or press Escape. The prompt may appear twice. Saved secrets remain locked. Keep the keyring protected. Use your local browser for sensitive or untrusted sites.
 

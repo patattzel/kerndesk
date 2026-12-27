@@ -1170,6 +1170,9 @@ export class SessionSpawnerDaemon {
       const record = this.getOrAllocateUser(storageId, displayName, compositor, theme);
       const { socketDir, runtimeDir } = await this.ensureUserDirectories(record);
       const socketPath = join(socketDir, "selkies.sock");
+      // The Selkies listener predates the desktop. A fresh marker avoids
+      // reusing a stale socket or an old compositor's readiness after restart.
+      const readyFile = join(runtimeDir, "ready-" + randomUUID());
       try {
         rmSync(socketPath, { force: true });
       } catch {
@@ -1194,6 +1197,7 @@ export class SessionSpawnerDaemon {
         KERNDESK_THEME: record.theme,
         KERNDESK_FRAMERATE: String(this.options.framerate),
         KERNDESK_VIDEO_CRF: String(this.options.videoCrf),
+        KERNDESK_READY_FILE: readyFile,
         SELKIES_UNIX_SOCKET: socketPath,
         SELKIES_SUBFOLDER: "/desktop/",
       };
@@ -1258,14 +1262,14 @@ export class SessionSpawnerDaemon {
 
       const deadline = Date.now() + this.options.startupTimeoutMs;
       while (Date.now() < deadline) {
-        if (child.exitCode !== null || child.killed) {
+        if (child.exitCode !== null || child.signalCode !== null || child.killed) {
           active.state = "error";
           const tail = active.logLines.slice(-6).join(" | ");
           active.error = tail || `Desktop session exited prematurely (${child.exitCode}).`;
           console.error(`[kerndesk-spawner] ${record.username} failed to start: ${active.error}`);
           return this.buildStatus(storageId);
         }
-        if (await probeUnixSocket(socketPath)) {
+        if (existsSync(readyFile) && await probeUnixSocket(socketPath) && child.exitCode === null && !child.signalCode) {
           active.state = "running";
           active.error = undefined;
           return this.buildStatus(storageId);

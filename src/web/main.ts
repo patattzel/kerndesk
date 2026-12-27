@@ -1,5 +1,6 @@
 import { wireCatalog } from "./catalog.js";
 import "./styles.css";
+import { studioOwner } from "./studio-owner.js";
 
 type CompositorChoice = "auto" | "labwc" | "hyprland";
 type TokenScope = "read" | "exec" | "full";
@@ -36,7 +37,7 @@ interface DesktopStatus {
   activeCompositor?: "labwc" | "hyprland";
   theme?: string;
   startedAt?: string;
-  activeClients?: number;
+  activeDisplays?: number;
   error?: string;
   omarchyVersion?: string;
 }
@@ -120,6 +121,9 @@ function matchDesktopTheme(id: string) {
     else el.topbar.style.removeProperty("--desk-" + key);
   }
 }
+let owner: ReturnType<typeof studioOwner> | undefined;
+let paused = false;
+let streamWatch: MutationObserver | undefined;
 let busy = false;
 let pollTimer: number | null = null;
 let lastMintedToken: string | null = null;
@@ -139,7 +143,8 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<{ ok: bool
   return { ok: res.ok, status: res.status, data };
 }
 
-function setPanels(mode: "auth" | "boot" | "launch" | "desktop") {
+function setPanels(mode: "auth" | "boot" | "launch" | "desktop" | "paused") {
+  document.getElementById("paused-panel")!.hidden = mode !== "paused";
   el.authPanel.hidden = mode !== "auth";
   el.bootPanel.hidden = mode !== "boot";
   el.launchPanel.hidden = mode !== "launch";
@@ -153,6 +158,7 @@ function setControlsBusy(isBusy: boolean) {
   el.launchBtn.disabled = isBusy;
   el.apps.disabled = isBusy || currentStatus.state !== "running";
   if (el.apps.disabled && el.catalog.open) el.catalog.close();
+  (document.getElementById("reconnect-btn") as HTMLButtonElement).disabled = isBusy || currentStatus.state !== "running";
   el.restartBtn.disabled = isBusy || currentStatus.state !== "running";
   el.stopBtn.disabled = isBusy || currentStatus.state === "stopped";
   el.compositorSelect.disabled = isBusy || currentStatus.state !== "running";
@@ -167,12 +173,31 @@ function mountDesktopFrame() {
 }
 
 function unmountDesktopFrame() {
-  if (el.desktopFrame.src) {
+  streamWatch?.disconnect();
+  streamWatch = undefined;
+  if (el.desktopFrame.getAttribute("src") === "/desktop/") {
     el.desktopFrame.src = "about:blank";
   }
 }
 
+function pauseStudio(disconnected = false) {
+  paused = true;
+  pollGeneration++;
+  owner?.leave();
+  if (pollTimer !== null) window.clearInterval(pollTimer);
+  pollTimer = null;
+  el.menu.hidePopover();
+  if (el.catalog.open) el.catalog.close();
+  if (!el.apiModal.hidden) closeApiModal();
+  el.topbar.hidden = el.showBarBtn.hidden = true;
+  unmountDesktopFrame();
+  document.getElementById("paused-title")!.textContent = disconnected
+    ? "Studio display disconnected" : "Studio is open elsewhere";
+  setPanels("paused");
+}
+
 function renderStatus(status: DesktopStatus) {
+  if (paused) return;
   currentStatus = status;
   el.statusPill.dataset.state = status.state;
 
@@ -242,6 +267,7 @@ function populateThemes(themes: ThemeInfo[], selected?: string) {
 }
 
 function signedOut() {
+  owner?.leave();
   if (pollTimer !== null) window.clearInterval(pollTimer);
   pollTimer = null;
   el.menu.hidePopover();
@@ -504,6 +530,27 @@ function closeApiModal() {
 }
 
 function wireEvents() {
+  document.getElementById("reconnect-btn")!.onclick = () => {
+    if (busy || paused || currentStatus.state !== "running") return;
+    el.menu.hidePopover();
+    unmountDesktopFrame();
+    mountDesktopFrame();
+  };
+  el.desktopFrame.addEventListener("load", () => {
+    streamWatch?.disconnect();
+    if (paused || el.desktopFrame.getAttribute("src") !== "/desktop/") return;
+    const body = el.desktopFrame.contentDocument?.body;
+    if (!body) return;
+    // A different browser or a legacy tab can still replace the primary client.
+    const check = () => {
+      if (body.textContent?.includes("Connection Terminated:") && body.innerText.includes("Connection Terminated:")) {
+        pauseStudio(true);
+      }
+    };
+    streamWatch = new MutationObserver(check);
+    streamWatch.observe(body, { childList: true, subtree: true, characterData: true });
+    check();
+  });
   wireCatalog(el.apps, el.catalog, el.desktopFrame);
   el.launchBtn.addEventListener("click", () => {
     void changeDesktop("start",
@@ -598,7 +645,7 @@ function wireEvents() {
 }
 
 async function pollStatus() {
-  if (busy) return;
+  if (paused || busy) return;
   try {
     const generation = ++pollGeneration;
     const res = await fetchJson<DesktopStatus>("/api/desktop/status");
@@ -643,6 +690,7 @@ async function init() {
   const vm = await fetchJson<{ available: boolean }>("/api/vm/status").catch(() => null);
   if (vm?.ok && vm.data.available) {
     document.getElementById("switch-omarchy")!.hidden = false;
+    document.getElementById("paused-omarchy")!.hidden = false;
     const key = "kerndesk.desktop." + session.storageId;
     let choice = new URLSearchParams(location.search).get("desktop");
     try { choice ||= localStorage.getItem(key); } catch { /* Offer an explicit choice. */ }
@@ -654,6 +702,28 @@ async function init() {
     }
     try { localStorage.setItem(key, "studio"); } catch { /* Storage is optional for Studio. */ }
   }
+  owner = studioOwner(session.storageId, pauseStudio);
+  const resume = async (takeOver: boolean) => {
+    const button = document.getElementById("take-over") as HTMLButtonElement;
+    button.disabled = true;
+    try {
+      if (!await owner!.enter(takeOver)) return pauseStudio();
+      paused = false;
+      setPanels("boot");
+      await connectStudio(session, runtimeRes.data, takeOver);
+    } catch {
+      pauseStudio(true);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  document.getElementById("take-over")!.onclick = () => void resume(true);
+  window.addEventListener("pagehide", () => owner?.leave());
+  window.addEventListener("pageshow", event => { if (event.persisted) location.reload(); });
+  await resume(false);
+}
+
+async function connectStudio(session: SessionInfo, runtime: RuntimeInfo, takeOver: boolean) {
   el.topbar.hidden = false;
   el.userName.textContent = session.name;
   el.logoutForm.hidden = !session.sso;
@@ -663,7 +733,11 @@ async function init() {
     fetchJson<DesktopStatus>("/api/desktop/status"),
   ]);
 
-  const defaultTheme = statusRes.data.theme || runtimeRes.data?.defaultTheme || "tokyo-night";
+  if (paused) return;
+  if (!takeOver && statusRes.ok && statusRes.data.state === "running" && statusRes.data.activeDisplays) {
+    return pauseStudio();
+  }
+  const defaultTheme = statusRes.data.theme || runtime?.defaultTheme || "tokyo-night";
   if (themesRes.ok && Array.isArray(themesRes.data.themes) && themesRes.data.themes.length > 0) {
     populateThemes(themesRes.data.themes, defaultTheme);
   } else {
@@ -676,7 +750,7 @@ async function init() {
     // Auto-start cleanly on visit so opening KernDesk lands straight in Omarchy 4.6 like a web app.
     if (statusRes.data.state === "stopped") {
       await changeDesktop("start",
-        statusRes.data.compositor ?? runtimeRes.data?.compositorDefault ?? "auto",
+        statusRes.data.compositor ?? runtime?.compositorDefault ?? "auto",
         defaultTheme,
       );
     }
@@ -684,7 +758,7 @@ async function init() {
     renderStatus({ state: "error", error: statusRes.data.error || "Desktop service unavailable. Please retry." });
   }
 
-  if (el.authPanel.hidden) {
+  if (!paused && el.authPanel.hidden) {
     pollTimer = window.setInterval(() => void pollStatus(), 5_000);
   }
 }

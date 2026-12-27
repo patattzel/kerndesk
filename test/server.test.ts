@@ -351,7 +351,12 @@ writeFileSync(join(process.env.XDG_RUNTIME_DIR, "active-compositor"), "labwc");
 const server = http.createServer((_req, res) => {
   res.end(JSON.stringify({ user: process.env.USER, theme: process.env.KERNDESK_THEME }));
 });
-server.listen(sock);
+server.listen(sock, () => {
+  setTimeout(() => {
+    writeFileSync(join(process.env.HOME, "inner-display-ready"), process.env.KERNDESK_READY_FILE);
+    writeFileSync(process.env.KERNDESK_READY_FILE, "ready");
+  }, 260);
+});
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `,
   );
@@ -399,6 +404,12 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
 
     const stA: SessionStatus = await client.start(userA, "Alice", { compositor: "labwc", theme: "tokyo-night" });
     assert.equal(stA.state, "running", `Expected running, got error: ${stA.error}`);
+    const marker = join(dir, "users/omabox000/inner-display-ready");
+    const firstReady = readFileSync(marker, "utf8");
+    assert.ok(existsSync(firstReady), "wait for the inner compositor, not just Selkies");
+    const again = await client.restart(userA, "Alice");
+    assert.equal(again.state, "running");
+    assert.notEqual(readFileSync(marker, "utf8"), firstReady, "ignore a stale marker after restart");
     assert.equal(stA.username, "omabox000");
     assert.equal(stA.activeCompositor, "labwc");
     assert.ok(stA.socketPath && existsSync(stA.socketPath));
@@ -452,4 +463,17 @@ test("OIDC JWKS verification uses RS256 key material", async () => {
   const { publicKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
   assert.equal(jwk.kty, "RSA");
+});
+
+
+test("a PTY keeps a session alive without claiming the Studio display", () => {
+  const tracker = new ActivityTracker();
+  tracker.clientConnected("alice");
+  assert.equal(tracker.get("alice").activeDisplays, 0);
+  tracker.clientConnected("alice", true);
+  assert.equal(tracker.get("alice").activeDisplays, 1);
+  assert.equal(tracker.get("bob").activeDisplays, 0);
+  tracker.clientDisconnected("alice", true);
+  assert.equal(tracker.get("alice").activeDisplays, 0);
+  assert.equal(tracker.get("alice").activeClients, 1);
 });
