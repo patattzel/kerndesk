@@ -2,11 +2,12 @@
 
 All notable changes to KernDesk will be documented in this file.
 
-## [0.4.0] - Unreleased
+## [0.4.0] - 2026-12-27
 
 - Choose Omarchy in the browser or keep your native Studio desktop. KernDesk remembers the choice on each device.
 - Run ARM64 Arch Linux with Omarchy 4.6.3, Hyprland and a private writable disk through unkernel. Use sudo and pacman inside the guest. Studio remains available with its existing home directory, Selkies and agent access.
 - Save changes to a private disk on Cloudron. Protect each disk with a single writer, staged saves and session-only access.
+- Start the terminal while the Omarchy menu loads. Reuse unchanged Linux image blocks on subsequent boots and check just the four catalog packages.
 - Render articles in Studio's OmaFeed with GTK to avoid a WebKit sandbox startup failure.
 
 ## [0.3.4] - 2026-12-27

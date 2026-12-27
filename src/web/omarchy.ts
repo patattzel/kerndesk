@@ -145,8 +145,8 @@ function openPanel(apps = false) {
   el("heading").textContent = apps ? "Omarchy apps" : "Session details";
   panel.showModal();
 }
+const pkg = (id: AppId) => (id === "omadesign" ? "omadesign-bin" : id);
 function appList() {
-  const pkg = (id: AppId) => (id === "omadesign" ? "omadesign-bin" : id);
   for (const app of catalog) {
     const row = document.createElement("div");
     const name = document.createElement("strong");
@@ -332,11 +332,11 @@ async function boot() {
   const height = Math.min(960, Math.max(640, Math.round((width * (innerHeight - 42)) / innerWidth / 8) * 8));
   canvas.style.setProperty("--aspect", String(width / height));
   vm = await createKernel({
-    cpus: 2,
+    cpus: navigator.hardwareConcurrency >= 8 ? 4 : 2,
     shared: true,
     worker: true,
     memoryMiB: 1536,
-    distro: new URL("/api/vm/omarchy.erofs", location.href).href,
+    distro: conn.baseImageUrl(),
     display: { width, height },
     gl: { eager: true },
     gpu: true,
@@ -360,9 +360,6 @@ async function boot() {
     exited = true;
     if (!stopping && ready) void studio();
   });
-  const version = await vm.exec("sh", ["-c", desktop, "desktop", "--install"]);
-  log(version.stdout + version.stderr);
-  if (version.exitCode) throw new Error("Linux could not mount your persistent disk.");
   phase(3, "Starting Hyprland…");
   const process = await vm.spawn("sh", ["-c", desktop, "desktop", hyprland], { pty: false });
   const started = () => {
@@ -383,14 +380,15 @@ async function boot() {
   };
   void watch(process.stdout, started);
   void watch(process.stderr);
-  const installed = await vm.exec("pacman", ["--config", "/dev/null", "-Qq"]);
+  const version = await vm.exec("pacman", ["--config", "/dev/null", "-Q", "omarchy", "hyprland", "quickshell"]);
+  log(version.stdout + version.stderr);
+  // pacman prints installed names even if other requested packages are missing.
+  const installed = await vm.exec("pacman", [
+    "--config", "/dev/null", "-Qq", ...catalog.map((app) => pkg(app.id)),
+  ]);
+  const packages = new Set(installed.stdout.split("\n"));
   for (const item of document.querySelectorAll<HTMLButtonElement>("[data-app]")) {
-    if (
-      installed.stdout
-        .split("\n")
-        .includes(item.dataset.app === "omadesign" ? "omadesign-bin" : item.dataset.app!)
-    )
-      item.textContent = "Open";
+    if (packages.has(pkg(item.dataset.app as AppId))) item.textContent = "Open";
   }
   await process.ended;
   if (!stopping && !exited) throw new Error("Hyprland stopped. Check session details.");

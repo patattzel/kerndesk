@@ -119,6 +119,9 @@ jobs:
           curl -fsS "http://127.0.0.1:4190/api/vm/status" | jq -e '.available and (.active | not)'
           curl -fsSI "http://127.0.0.1:4190/omarchy.html" | grep -qi 'Cross-Origin-Embedder-Policy: require-corp'
           test "$(curl -fsS --range 0-1023 "http://127.0.0.1:4190/api/vm/omarchy.erofs" | wc -c)" -eq 1024
+          digest=$(docker exec kerndesk-ci cat /usr/share/kerndesk/omarchy-4.6.3.erofs.sha256)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          test "$(curl -fsS --range 0-1023 "http://127.0.0.1:4190/api/vm/images/$digest/omarchy.erofs?block=0" | wc -c)" -eq 1024
 
           themed=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"theme":"catppuccin"}' http://127.0.0.1:4190/api/desktop/theme)
           echo "Theme switch: ${themed}"

@@ -11,15 +11,6 @@ export LC_ALL=C.UTF-8
 unset DISPLAY WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE
 
 case "${1:-}" in
-    --install)
-        if ! grep -qx 'upper=data' /run/kw-base; then
-            echo "The guest could not mount its writable overlay."
-            cat /run/kw-overlay.msg 2>/dev/null || true
-            exit 1
-        fi
-        pacman --config /dev/null -Q omarchy omarchy-settings hyprland quickshell mesa foot
-        exit
-        ;;
     --probe)
         uname -m
         pacman --config /dev/null -Q hyprland mesa libdrm
@@ -82,18 +73,20 @@ for attempt in $(seq 1 80); do
     sleep .1
 done
 
+theme=
+omarchy_state="$HOME/.local/state/omarchy"
+theme_state="$omarchy_state/current"
+if [ ! -e "$theme_state/theme.name" ]; then
+    OMARCHY_THEME_HEADLESS=1 omarchy-theme-set tokyo-night >/dev/null 2>&1 &
+    theme=$!
+fi
+
 if ! sudo udevadm control --timeout=1 --ping 2>/dev/null; then
     sudo /usr/lib/systemd/systemd-udevd --daemon
 fi
 sudo udevadm trigger --action=add --subsystem-match=input 2>/dev/null || true
 sudo udevadm settle --timeout=4 || true
 echo "[omarchy] services ready"
-
-omarchy_state="$HOME/.local/state/omarchy"
-theme_state="$omarchy_state/current"
-if [ ! -e "$theme_state/theme.name" ]; then
-    OMARCHY_THEME_HEADLESS=1 omarchy-theme-set tokyo-night >/dev/null 2>&1 || true
-fi
 
 config="$XDG_RUNTIME_DIR/kerndesk-session.lua"
 # The web entrypoint supplies the current session policy as a literal argument.
@@ -129,6 +122,7 @@ printf '%s\n' "$WAYLAND_DISPLAY" > "$XDG_RUNTIME_DIR/kerndesk-wayland-display"
 echo "[omarchy] hyprland ready"
 dbus-update-activation-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE
 
+if [ -n "$theme" ]; then wait "$theme" || true; fi
 # Resolve current theme wallpaper (decoding cached PNG from WebP when needed).
 background="$(readlink -f "$theme_state/background" 2>/dev/null || true)"
 theme_name="$(cat "$theme_state/theme.name" 2>/dev/null || echo tokyo-night)"
@@ -182,19 +176,9 @@ if [ "${KERNDESK_ENABLE_QUICKSHELL:-1}" = 1 ]; then
     # (can be disabled via KERNDESK_ENABLE_QUICKSHELL=0 on low-end software GPUs).
     printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
     OMARCHY_STARTUP_BACKGROUND="${render_bg:-/usr/local/share/kerndesk/wallpaper.png}" \
-        QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
+        QT_QUICK_BACKEND=software QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
         quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
     shell=$!
-fi
-
-# Warm the persistent per-user fontconfig cache once in the background after the desktop is interactive.
-fc_marker="$HOME/.cache/kerndesk/fc-warmed"
-if [ ! -f "$fc_marker" ] && command -v fc-cache >/dev/null 2>&1; then
-    (
-        mkdir -p "$HOME/.cache/kerndesk"
-        nice -n 10 fc-cache -s /usr/share/fonts/TTF >/dev/null 2>&1 || true
-        touch "$fc_marker"
-    ) </dev/null >/dev/null 2>&1 &
 fi
 
 echo "KernDesk Omarchy display is ready"

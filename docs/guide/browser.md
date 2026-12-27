@@ -1,8 +1,8 @@
 # Run Omarchy in the browser
 
-Choose **Omarchy in the browser** after signing in. From Studio, open **Session → Open Omarchy in browser**. The first boot downloads parts of a Linux image. Keep the tab open until Foot appears. The terminal is usable while the menu loads. The Omarchy button becomes available when the shell responds. Use **Session details** in the top bar to see progress.
+Choose **Omarchy in the browser** after signing in. From Studio, open **Session → Open Omarchy in browser**. The first boot can download several hundred megabytes. Chrome can reuse read-only Linux image blocks until the image changes or the browser clears them. Your personal disk is excluded from this HTTP cache. Keep the tab open until Foot appears. The terminal is usable while the menu loads. The Omarchy button becomes available when the shell responds. Use **Session details** in the top bar to see progress.
 
-This desktop runs an ARM64 Arch Linux guest with Hyprland on your device. It uses two virtual CPUs and 1536 MiB of guest RAM, plus memory for graphics and disk changes. Use a recent desktop Chrome with WebGL 2, WebAssembly JSPI, IndexedDB and cross-origin isolation over HTTPS. If the browser cannot start the guest, select **Studio**. Studio streams a desktop from the server and works with the agent API.
+This desktop runs an ARM64 Arch Linux guest with Hyprland on your device. It uses four virtual CPUs when the browser reports at least eight logical processors, otherwise two and 1536 MiB of guest RAM, plus memory for graphics and disk changes. Use a recent desktop Chrome with WebGL 2, WebAssembly JSPI, IndexedDB and cross-origin isolation over HTTPS. If the browser cannot start the guest, select **Studio**. Studio streams a desktop from the server and works with the agent API.
 
 ![Two tiled Foot terminals under the Omarchy bar in Chrome](/browser-vm.png)
 

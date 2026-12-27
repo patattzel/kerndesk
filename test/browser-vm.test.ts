@@ -66,6 +66,8 @@ test("browser disks fence concurrent writers and commit complete snapshots acros
 
 test("browser VM enforces session, origin, byte ranges, relay lease and outbound restrictions", async (t) => {
   const { root, image } = await fixture(t);
+  const digest = "e".repeat(64);
+  await writeFile(image + ".sha256", digest + "\n");
   const gateway = createApp({ dataDir: root, guestImage: image, authConfig: null, localMode: true });
   const server = http.createServer(gateway.app);
   server.on("upgrade", gateway.handleUpgrade);
@@ -81,20 +83,30 @@ test("browser VM enforces session, origin, byte ranges, relay lease and outbound
     { storageId: "local", displayName: "Test" },
     { name: "full", scope: "full" },
   );
-  for (const path of ["/status", "/omarchy.erofs", "/disk-image"]) {
+  const versioned = "/images/" + digest + "/omarchy.erofs";
+  for (const path of ["/status", "/omarchy.erofs", versioned, "/disk-image"]) {
     assert.equal((await fetch(api + path, { headers: { Authorization: "Bearer " + bearer } })).status, 401);
   }
   const img = await fetch(api + "/omarchy.erofs", { headers: { Range: "bytes=1-2" } });
   assert.equal(img.status, 206);
   assert.equal(await img.text(), "ue");
+  assert.doesNotMatch(img.headers.get("cache-control")!, /immutable/);
+  const base = await fetch(api + versioned + "?block=0", { headers: { Range: "bytes=1-2" } });
+  assert.equal(base.status, 206);
+  assert.equal(base.headers.get("etag"), '"' + digest + '"');
+  assert.match(base.headers.get("cache-control")!, /private, .*immutable/);
+  assert.equal(await base.text(), "ue");
+  assert.equal((await fetch(api + versioned.replace(digest, "a".repeat(64)))).status, 404);
   const start = (value: string) => fetch(api + "/session", { method: "POST", headers: { origin: value } });
   assert.equal((await start("https://unrelated.invalid")).status, 403);
-  const { token } = await (await start(origin)).json();
+  const { token, imageId } = await (await start(origin)).json();
+  assert.equal(imageId, digest);
   assert.equal((await start(origin)).status, 409);
   const disk = api + "/disk-image?lease=" + token;
   assert.equal((await fetch(disk)).status, 416);
   assert.equal((await fetch(disk, { headers: { Range: "bytes=8192-8193" } })).status, 416);
   const chunk = await fetch(disk, { headers: { Range: "bytes=512-1023" } });
+  assert.match(chunk.headers.get("cache-control")!, /no-store/);
   assert.equal(chunk.headers.get("content-range"), "bytes 512-1023/8192");
   assert.equal((await chunk.arrayBuffer()).byteLength, 512);
   const relay = (lease: string, site: string) =>

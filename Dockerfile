@@ -317,6 +317,8 @@ RUN chmod 0755 \
 
 COPY --from=omarchy-image /omarchy-4.6.3.erofs /usr/share/kerndesk/omarchy-4.6.3.erofs
 
+RUN cd /usr/share/kerndesk && sha256sum omarchy-4.6.3.erofs | cut -d" " -f1 > omarchy-4.6.3.erofs.sha256
+
 # Override LinuxServer's s6-overlay entrypoint so Cloudron runs our privilege-separated
 # spawner daemon + unprivileged cloudron OIDC gateway cleanly on a --read-only rootfs.
 ENTRYPOINT []

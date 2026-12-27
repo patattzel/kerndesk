@@ -1,5 +1,5 @@
 import express, { Router, type Request, type Response } from "express";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import type { Session } from "./auth.js";
 import { DesktopError, ManagedDisks, maxTransfer, type Lease } from "./managed-disks.js";
@@ -39,6 +39,17 @@ export function desktopRoutes(
     res.json({ ...disks.status(res.locals.account), available: existsSync(disks.options.image) });
   });
 
+  // The read-only base has a digest baked into the container. Development
+  // images without one must never reuse blocks from an earlier build.
+  const sidecar = disks.options.image + ".sha256";
+  const imageId = existsSync(sidecar) ? readFileSync(sidecar, "utf8").trim() : undefined;
+  if (imageId && !/^[a-f0-9]{64}$/.test(imageId)) throw new Error("Invalid guest image digest");
+  router.get("/images/:digest/omarchy.erofs", (req, res) => {
+    if (!imageId || req.params.digest !== imageId) return res.sendStatus(404);
+    res.set("ETag", '"' + imageId + '"')
+      .set("Cache-Control", "private, max-age=31536000, immutable, no-transform")
+      .sendFile(disks.options.image);
+  });
   router.get("/omarchy.erofs", (_req, res) => {
     if (!existsSync(disks.options.image)) throw new DesktopError(503, "Omarchy is unavailable.");
     res.set("Cache-Control", "private, no-cache").sendFile(disks.options.image);
@@ -46,7 +57,7 @@ export function desktopRoutes(
 
   router.post("/session", async (req, res) => {
     await refreshSession?.(req, res);
-    res.status(201).json(await disks.start(res.locals.account));
+    res.status(201).json({ ...(await disks.start(res.locals.account)), imageId });
   });
 
   router.get("/session", async (req, res) => {

@@ -16,6 +16,7 @@ export class DesktopConnection {
     readonly token: string,
     readonly size: number,
     readonly etag?: string,
+    readonly imageId?: string,
   ) {}
 
   static async open() {
@@ -29,8 +30,14 @@ export class DesktopConnection {
       token: string;
       size: number;
       etag?: string;
+      imageId?: string;
     };
-    return new DesktopConnection(data.token, data.size, data.etag);
+    return new DesktopConnection(data.token, data.size, data.etag, data.imageId);
+  }
+
+  baseImageUrl(): string {
+    const prefix = this.imageId ? "/images/" + encodeURIComponent(this.imageId) : "";
+    return location.origin + api + prefix + "/omarchy.erofs";
   }
 
   /**

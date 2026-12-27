@@ -10,7 +10,7 @@
   <a href="https://patattzel.github.io/kerndesk/guide/faq">FAQ</a>
 </p>
 
-**0.4.0 development preview** · [Omarchy in the browser](docs/guide/browser.md) runs Hyprland in a per-user ARM64 Linux guest with sudo, pacman and a disk saved on Cloudron. Studio and its agent APIs remain available. Choose a desktop at sign-in.
+**New in 0.4.0** · [Omarchy in the browser](docs/guide/browser.md) runs Hyprland in a per-user ARM64 Linux guest with sudo, pacman and a disk saved on Cloudron. Studio and its agent APIs remain available. Choose a desktop at sign-in.
 
 In Studio, KernDesk runs a private Arch Linux desktop for each Cloudron user. Omarchy apps run natively on the x86_64 host. Selkies 2.3.2 streams Wayland over HTTPS WebSockets with a target of 60 FPS. Actual frame rate depends on the workload, host and connection.
 
