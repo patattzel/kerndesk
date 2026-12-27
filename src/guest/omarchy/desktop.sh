@@ -2,7 +2,7 @@
 set -eu
 
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-export OMARCHY_PATH=/usr/share/omarchy
+export OMARCHY_PATH=/usr/share/omarchy OMARCHY_SHELL_IPC_TIMEOUT=12s
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland
 export LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/seatd.sock AQ_DRM_DEVICES=/dev/dri/card0
 export GSK_RENDERER=cairo GTK_A11Y=none
@@ -184,7 +184,7 @@ if [ "${KERNDESK_ENABLE_QUICKSHELL:-1}" = 1 ]; then
     printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE" > "$omarchy_state/background-intro.session-id"
     OMARCHY_STARTUP_BACKGROUND="${render_bg:-/usr/local/share/kerndesk/wallpaper.png}" \
         QT_QPA_PLATFORM=wayland QS_DISABLE_FILE_WATCHER=1 QS_NO_RELOAD_POPUP=1 \
-        nice -n 5 quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
+        quickshell -n -p "$OMARCHY_PATH/shell" > "$XDG_RUNTIME_DIR/kerndesk-omarchy-shell.log" 2>&1 &
     shell=$!
 fi
 

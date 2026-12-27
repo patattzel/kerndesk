@@ -79,8 +79,29 @@ install -dm755 \
     "$root/home/user/Videos"
 printf 'foot.desktop\n' > "$root/home/user/.config/xdg-terminals.list"
 config="$root/home/user/.config/omarchy/shell.json"
-jq '.idle = {"screensaver":0,"lock":0} | .dock.pinned = ["folio","chromium","foot","omacalc","omawrite"]' "$config" > "$config.tmp"
+# Keep upstream widgets, omitting background update probes and absent hardware.
+jq '
+  .idle = {"screensaver":0,"lock":0}
+  | .dock.pinned = ["folio","chromium","foot","omacalc","omawrite"]
+  | .bar.layout.centerEnd |= map(select(.id == "omarchy.elsewhen"))
+  | .bar.layout.right |= map(select(.id == "omarchy.tray" or .id == "omarchy.keyboard-layout" or .id == "omarchy.monitor"))
+' "$config" > "$config.tmp"
 mv "$config.tmp" "$config"
+
+# Filter only the pristine guest skeleton. Never remove existing user shortcuts.
+launchers="$root/home/user/.local/share/applications"
+install -d "$launchers" "$root/home/user/.local/share/kerndesk/default-launchers"
+for entry in "$launchers"/*.desktop; do
+    [ -f "$entry" ] || continue
+    mv "$entry" "$root/home/user/.local/share/kerndesk/default-launchers/"
+done
+for name in footclient foot-server qv4l2 qvidcap org.quickshell gcr-viewer; do
+    printf '[Desktop Entry]\nType=Application\nHidden=true\nNoDisplay=true\n' > "$launchers/$name.desktop"
+done
+# Install a plain executable so btop works without file capabilities.
+install -m755 "$root/usr/bin/btop" "$root/usr/bin/btop.plain"
+mv "$root/usr/bin/btop.plain" "$root/usr/bin/btop"
+printf '%s\n' '--ozone-platform=wayland' '--no-first-run' > "$root/home/user/.config/chromium-flags.conf"
 printf '\nPS1="\\W ❯ "\n' >> "$root/home/user/.bashrc"
 cat > "$root/home/user/.config/user-dirs.dirs" <<'XDGDIRS'
 XDG_DESKTOP_DIR="$HOME/Desktop"

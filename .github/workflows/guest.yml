@@ -1,7 +1,7 @@
 name: Build Omarchy browser guest
 on:
   push:
-    branches: [feat/omarchy-04]
+    branches-ignore: [main]
     paths:
       - 'src/guest/**'
       - 'scripts/build-omarchy.sh'
