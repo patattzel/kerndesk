@@ -684,6 +684,54 @@
       "creationDate": "Sun, 27 Dec 2026 15:46:44 GMT",
       "ts": "Sun, 27 Dec 2026 15:46:44 GMT",
       "publishState": "published"
+    },
+    "0.4.1": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Omarchy in a personal browser VM or a native Arch Linux desktop on Cloudron",
+        "description": "Choose Omarchy in your browser for an ARM64 Linux guest with Hyprland, sudo, pacman and a personal disk saved on Cloudron. This mode requires a recent browser with WebGL 2 and WebAssembly JSPI.\n\nIn Studio, KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at up to 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- Wait for the nested Wayland desktop before connecting Studio. Recover once from an early labwc bus error while the stream server is alive.\n- Keep an additional Studio tab on standby. Choose **Use Studio here** to move the display, or **Session → Reconnect display** to refresh the stream while keeping apps open.\n- Prepare common read-only Linux image ranges in parallel on the first Omarchy boot and show the amount prepared. Skip this work for Data Saver and previously warmed images.\n- Open a bare Studio Chromium launch in a separate guest profile. Use `KERNDESK_CHROMIUM_PROFILE=persistent chromium` for the existing saved profile. Remove the redundant GPU sandbox switch.",
+        "version": "0.4.1",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/6b707649e81a0e0c39e6631c26ca3f6ef19068a6/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/6b707649e81a0e0c39e6631c26ca3f6ef19068a6/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://patattzel.github.io/kerndesk/",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/6b707649e81a0e0c39e6631c26ca3f6ef19068a6",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Open **Session** to change themes, manage API access, switch desktops or stop the session. **Auto** starts Studio. Hyprland is experimental. Save your work before switching.\n4. Open **Apps** to add Hype, OmaCharts, OmaFeed or OmaDesign to your launcher. **Remove** hides the shortcut and keeps your files.\n5. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:2825b6a4f93901938f8cf5201f679a643c664b6c1d33a3556f19368af504fdd6"
+      },
+      "creationDate": "Sun, 27 Dec 2026 17:01:37 GMT",
+      "ts": "Sun, 27 Dec 2026 17:01:37 GMT",
+      "publishState": "published"
     }
   }
 }
