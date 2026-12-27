@@ -1,4 +1,4 @@
-# KernDesk Architecture (`v0.2.0`)
+# KernDesk Architecture (`v0.3.1`)
 
 KernDesk runs native x86_64 Arch Linux + Omarchy 4.6 desktops inside a Cloudron `--read-only` container with strict privilege separation and per-user Linux kernel DAC isolation.
 
@@ -11,9 +11,9 @@ Browser (Safari / Chrome / Firefox / iPadOS)
 Cloudron NGINX Reverse Proxy (:443 -> :3000)
   │
   ▼
-[cloudron (unprivileged)]  Node.js 24 OIDC Gateway (dist/server/index.js)
+[cloudron (unprivileged)]  Node.js 24+ OIDC Gateway (dist/server/index.js)
   ├── Cloudron OIDC SSO (PKCE S256, state, nonce, RS256 JWKS, __Host- cookie)
-  ├── Origin enforcement on all state-changing POSTs and WebSocket upgrades
+  ├── Session origin checks and scoped bearer tokens for REST, PTY and MCP
   ├── Cookie stripping before proxying to upstream Selkies
   ├── Idle Reaper (stops sessions with 0 active WS clients after idle timeout)
   │
@@ -25,18 +25,26 @@ Cloudron NGINX Reverse Proxy (:443 -> :3000)
   │     └── Spawns each user via:
   │           setpriv --reuid=<uid> --regid=<gid> --clear-groups --no-new-privs
   │
-  └── Zero-copy HTTP + WS proxy over /run/kerndesk/sockets/omaboxNNN/selkies.sock
+  └── HTTP + WS proxy over /run/kerndesk/sockets/omaboxNNN/selkies.sock
         (directory 02750 <uid>:cloudron, socket 0660 <uid>:cloudron -> unreachable by other users)
         ▼
       [omaboxNNN (UID 2000+, --no-new-privs, no sudo)]
         ├── Private HOME: /app/data/users/omaboxNNN (0700 <uid>:<gid>, natively backed up by Cloudron)
         ├── Private XDG_RUNTIME_DIR: /run/kerndesk/runtime/omaboxNNN (0700 <uid>:<gid>)
         ├── Private session dbus-daemon + PulseAudio null sinks (output & input)
-        ├── Selkies 2.2 (pixelflux headless Smithay Wayland compositor -> wayland-1)
+        ├── Selkies 2.3.2 (pixelflux headless Smithay Wayland compositor -> wayland-1)
         └── Nested Wayland Desktop:
-              ├── Omarchy 4.6 Studio (labwc + pixman 60 FPS + Waybar + swaybg + Fuzzel + Foot + Folio + Chromium)
-              └── Omarchy 4.6 Tiling (Hyprland + Quickshell, with automatic fallback to labwc)
+              ├── Omarchy 4.6 Studio (labwc + pixman + Waybar + swaybg + Fuzzel + Foot + Folio + Chromium)
+              └── Experimental Hyprland (early startup failure falls back to labwc)
 ```
+
+## Display and controls
+
+Selkies owns the capture socket on `wayland-1`. The user session records the inner display in `$XDG_RUNTIME_DIR/app-wayland-display`. Native applications, input and screenshots must target that inner compositor. The browser can resize a stream only when the server leaves manual width and height unset.
+
+Studio is the default. KernDesk tracks the preferred and active compositor separately. A theme or compositor status update keeps the existing browser frame connected. A replacement session with a different start time gets a fresh frame.
+
+See [compatibility notes](compatibility.md) for keyboard and display settings, application launchers and the limits of browser isolation.
 
 ## Read-Only Root Filesystem Compatibility
 

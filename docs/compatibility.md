@@ -1,16 +1,17 @@
-# KernDesk Compatibility Notes
+# KernDesk compatibility
 
-## `v0.2.0` — Native x86_64 Arch Linux + Omarchy 4.6 (`rc`) + Selkies 2.2
+## KernDesk 0.3.1
 
-- **Date:** 2026-12-02
-- **Architecture:** `linux/amd64` native container (`ghcr.io/linuxserver/baseimage-selkies:arch` + Omarchy `rc` channel)
-- **Streaming engine:** Selkies 2.2.1 (`pixelflux` 2.2.3 headless Smithay Wayland compositor + `pcmflux` 2.2.1 Opus audio) over HTTPS WebSockets
-- **Browser compatibility:**
-  - **Safari (macOS & iPadOS):** WebCodecs H.264 hardware decode over WebSockets, browser CSS cursors, touch & trackpad support, no WebAssembly JSPI or SharedArrayBuffer requirement.
-  - **Chrome / Edge / Brave:** WebCodecs H.264/VP9 hardware decode, Fullscreen Keyboard Lock (`navigator.keyboard.lock`) for `Super`, `Alt+Tab`, `Ctrl+W`, two-way text & image clipboard.
-  - **Firefox:** WebCodecs / software fallback H.264/VP9 over WebSockets, browser CSS cursors, two-way clipboard.
-- **Compositor modes:**
-  - `labwc` (`WLR_RENDERER=pixman` on CPU VPS): Ultra-low CPU, 60 FPS compositing, full Omarchy 4.6 themes/apps/Waybar/window controls.
-  - `hyprland` (`AQ_BACKENDS=wayland`): Full Omarchy 4.6 Hyprland + Quickshell; auto-selected when `/dev/dri/renderD*` GPU is attached, manually selectable in software `llvmpipe` mode with automatic fallback to `labwc` on early exit.
-- **Cloudron verification:**
-  - Automated CI & release smoke tests run the built container with `--read-only`, `--tmpfs /run`, `--tmpfs /tmp`, and `-v /app/data`, verify `/health`, `/api/runtime`, `/api/desktop/themes`, live `POST /api/desktop/start` spawning an isolated Selkies Wayland session, `/desktop/` HTML5 client serving, `/desktop/api/status` Unix-socket reverse proxy, and `POST /api/desktop/stop`.
+The Cloudron image runs native x86_64 Arch Linux with Omarchy 4.6 packages from the rc channel. It requires Omarchy 4.6.3 or newer and pairs the [Selkies 2.3.2 server and dashboard](https://github.com/selkies-project/selkies/releases/tag/2.3.2). Both archives are pinned by SHA-256 in the Dockerfile.
+
+### Desktop and browser
+
+- **Auto** selects **Studio** (labwc with pixman), including on CPU-only servers. The preferred desktop in **Session** can differ from the actual compositor shown in the toolbar. **Studio · fallback** means experimental Hyprland exited early or was unavailable.
+- The stream follows the browser viewport. With CSS scaling enabled, the client requests CSS pixels. Turn on HiDPI in the left sidebar for device pixels where available. A manual resolution overrides automatic sizing. After an upgrade, reload older tabs and check that manual sizing is off.
+- Fullscreen asks the browser for keyboard lock. Browser and operating system shortcuts can still take priority. In Studio use Ctrl+Alt with Space for the launcher, Return for Foot, F for Folio, B for Chromium, W for Omawrite, C for Omacalc or Q to close a window. On a Mac use Option for Alt.
+- Use the Omarchy menu or right-click the Studio desktop to find native apps. The image build checks that Folio, Omawrite, Omaview, Omacalc and Omacut are installed. The [README](./guide/apps.md#restore-a-launcher) describes how to restore an archived launcher.
+- The container's Chromium wrapper uses `--no-sandbox` because the deployment does not assume access to unprivileged user namespaces. Use a locally sandboxed browser for untrusted sites. A Linux account isolates users but does not isolate the browser from files in its own home.
+
+### Verification
+
+The CI and release workflows start a read-only container with writable runtime directories and a disposable home. They check the gateway, Selkies Unix socket, inner Wayland socket, panels, terminal config, file chooser portal and live theme switch. [The browser test](https://github.com/patattzel/kerndesk/blob/main/test/desktop-smoke.mjs) compares the frame size to actual guest screenshots before and after resizing, checks the session dialog and cancellation, and tests the toolbar width at 375 pixels. These are Chrome checks. They do not establish equivalent behaviour in Safari, Firefox or on physical touch devices.

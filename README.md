@@ -1,6 +1,18 @@
-# KernDesk
+<p align="center"><img src="logo.png" alt="" width="86" /></p>
+
+<h1 align="center">KernDesk</h1>
+
+<p align="center">
+  <a href="https://patattzel.github.io/kerndesk/"><strong>Documentation</strong></a> ·
+  <a href="https://patattzel.github.io/kerndesk/guide/getting-started">Installation</a> ·
+  <a href="https://patattzel.github.io/kerndesk/guide/apps">Omarchy apps</a> ·
+  <a href="https://patattzel.github.io/kerndesk/guide/api-and-mcp">API &amp; MCP</a> ·
+  <a href="https://patattzel.github.io/kerndesk/guide/faq">FAQ</a>
+</p>
 
 KernDesk runs a private Arch Linux desktop for each Cloudron user. Omarchy apps run natively on the x86_64 host. Selkies 2.3.2 streams Wayland over HTTPS WebSockets with a target of 60 FPS. Actual frame rate depends on the workload, host and connection.
+
+[![KernDesk Studio desktop](docs/public/desktop.jpg)](https://patattzel.github.io/kerndesk/guide/what-is-kerndesk)
 
 ## Using the desktop
 
@@ -58,7 +70,7 @@ In Studio, Ctrl+Alt with F, B or Q opens Files, opens Chromium or closes the cur
 
 ## AI Agents, Scoped API Tokens (`kdk_`), MCP & Rakazo Integration
 
-New tokens default to read access for 30 days. Copy the secret before closing the dialog. Logged-in Cloudron users can click **Session → API / MCP** to mint scoped `kdk_...` API tokens (stored as SHA-256 hashes in `/app/data/tokens.json` `0600`, strictly bound to that user's isolated `omaboxNNN` account and never able to mint new tokens).
+The web form defaults to read access for 30 days. Copy the secret before closing the dialog. Logged-in Cloudron users can click **Session → API / MCP** to mint scoped `kdk_...` API tokens (stored as SHA-256 hashes in `/app/data/tokens.json` `0600`, strictly bound to that user's isolated `omaboxNNN` account and never able to mint new tokens).
 
 ### Token Scopes
 
@@ -68,7 +80,7 @@ New tokens default to read access for 30 days. Copy the secret before closing th
 | `exec` | Everything in `read` plus `POST /api/desktop/{start,restart,stop,theme}`, `POST /api/desktop/exec` (JSON & streaming `application/x-ndjson`), `POST /api/desktop/files`, `POST /api/desktop/actions`, `WS /api/desktop/pty`, Selkies WebSocket proxy, and all MCP tools |
 | `full` | Full user-scoped desktop & workspace automation |
 
-Pass `Authorization: Bearer kdk_...` on any API, WebSocket, or `/mcp` request. You can also pass an optional `X-Kerndesk-Workspace: <slug>` header (`^[a-zA-Z0-9._-]{1,64}$`) to chroot relative `exec`, `files`, and `pty` paths to `~/Workspaces/<slug>` (auto-created inside your private home directory with symlink escape protection).
+Pass `Authorization: Bearer kdk_...` on any API, WebSocket, or `/mcp` request. You can also pass an optional `X-Kerndesk-Workspace: <slug>` header (`^[a-zA-Z0-9._-]{1,64}$`) to scope file paths and set the initial working directory for `exec` and `pty` to `~/Workspaces/<slug>` (auto-created inside your private home directory with symlink checks). A workspace header does not confine shell commands or grant a separate desktop.
 
 ### REST & WebSocket Automation Endpoints
 
@@ -133,6 +145,10 @@ docker run --rm --read-only \
 ## Documentation & Licensing
 
 - [Architecture](docs/architecture.md)
-- [Compatibility & Benchmarks](docs/compatibility.md)
+- [Compatibility & verification](docs/compatibility.md)
 - [Third-Party Licenses](THIRD-PARTY.md)
 - License: [MIT](LICENSE)
+
+## Documentation development
+
+From the repository root, run `npm ci --prefix docs` and `npm run dev --prefix docs`. Use `npm run build --prefix docs` to verify links and build the static site for GitHub Pages.

@@ -5,3 +5,5 @@ public/distros/*
 playwright-report/
 test-results/
 managed-test-results/
+
+docs/.vitepress/cache/

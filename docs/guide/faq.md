@@ -1,0 +1,29 @@
+# FAQ and troubleshooting
+
+## Why is the desktop small? {#small-desktop}
+
+Reload the tab after upgrading. In the left Selkies sidebar, check the display settings and switch off manual sizing. Return browser zoom to 100%. Try [checking the Wayland mode](./recipes.md#check-a-blurry-or-small-desktop) before and after resizing. HiDPI can produce more device pixels than CSS pixels.
+
+## Why does the toolbar say Studio · fallback?
+
+Your preferred desktop is Hyprland, but it couldn't start in this environment. The session is running Studio. Keep working or save open files and select **Session → Preferred desktop → Studio (labwc)**.
+
+## Why is my shortcut opening a browser tab?
+
+Click inside the desktop to focus it. Try the [Ctrl+Alt shortcuts](./shortcuts.md), or use the desktop context menu. The browser and operating system reserve some key combinations even in fullscreen.
+
+## Where did my app go?
+
+Search by the launcher name, such as **Write** or **Media Viewer**. Check the desktop context menu. To bring back a stock web link, [restore the launcher](./apps.md#restore-a-launcher). The migration leaves customised menu files in place.
+
+## Why did my windows disappear?
+
+Closing the last connection starts the idle period. The default is 20 minutes. An app update, restart or explicit stop can also end a session. Reopen saved files from Home. See [idle settings](./configuration.md#defaults).
+
+## Why does MCP show only four tools?
+
+A read token exposes four tools. For clicks, commands or writing files, review the [permission table](./api-and-mcp.md#tool-permissions) before issuing an exec token. For HTTP 401, check the server URL, token expiry and Authorization header. For HTTP 403, check the requested operation and scope. Opening `/mcp` in a browser sends GET. An authenticated GET can return 405 because tools use POST.
+
+## What should I include in a bug report?
+
+Include the KernDesk version, browser, operating system, current compositor, viewport size and steps to reproduce. For display issues include the current mode from `wlr-randr`. Remove private URLs, usernames, file contents, cookies and tokens before [opening an issue](https://github.com/patattzel/kerndesk/issues).
