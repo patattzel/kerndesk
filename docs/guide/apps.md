@@ -11,7 +11,7 @@ In Studio, right-click the wallpaper for the desktop menu. To search by name, op
 | **Folio** | Open **Files** in the dock. Browse your home and double-click a folder. |
 | **Omawrite** | Choose **Markdown** in the menu or **Notes** in the dock. Save a draft as a `.md` file. |
 | **Omaview** | Choose **Media Viewer**. Open an image, song, video or folder. Press Tab to hide the controls. |
-| **Omacut** | Choose **Trim Video**. Open a clip and set the section you want to keep. Keep the original until you have checked the output. |
+| **Omacut** | Choose **Trim Video**. Open a clip and set the section you want to keep. [Try the example cut](./recipes.md#trim-a-video-in-omacut). |
 | **Omacalc** | Choose **Calculator**, type `42-5` and press Enter. The result is 37. |
 
 ## Developer tools

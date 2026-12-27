@@ -163,7 +163,8 @@ if [ "${CURRENT_SKEL_VER}" -lt "${KERNDESK_SKEL_VERSION}" ] 2>/dev/null && [ -d 
 fi
 
 # Only replace pristine v0.3.0 defaults. Keep edited files, deletions and custom themes.
-if [ "$(cat "${SKEL_VER_FILE}" 2>/dev/null || true)" = 3 ]; then
+skel_version=$(cat "${SKEL_VER_FILE}" 2>/dev/null || true)
+if [ "$skel_version" = 3 ] || [ "$skel_version" = 4 ]; then
   update_default() {
     local path="${HOME}/.config/$1" tmp
     if [ -f "$path" ] && [ ! -L "$path" ] && [ "$(sha256sum < "$path" | cut -d' ' -f1)" = "$2" ]; then
@@ -177,7 +178,10 @@ if [ "$(cat "${SKEL_VER_FILE}" 2>/dev/null || true)" = 3 ]; then
   update_default labwc/menu.xml d314f80d87b53790e75e28dc3e8c6edb8ac4e358256f0ccbe26c26251a952552
   update_default labwc/rc.xml 2db727c16feb94664ab44159ed566c3eef7e03eabf64c87329bb91db4a351f06
   update_default waybar/config.jsonc 07216d757316b95146639c2f8daa3a5ff3d70c2f0f3c7abfcc5642274050f7d3
-  printf '4\n' > "${SKEL_VER_FILE}"
+  # The v0.3.1 dock and top bar need stylesheet watching as well.
+  update_default waybar/config.jsonc 0801640a5efa42c0a2f750dcfea2f5819a74331baa6a521c7c868095a3036d60
+  update_default waybar/dock.jsonc 067d59ca0f5df18f1cb2247cbfc0e73f37c1a2073c310842e5ab9ee6aaadb7d9
+  printf '5\n' > "${SKEL_VER_FILE}"
 fi
 
 # Per-user desktop entries take precedence over system NoDisplay entries.
@@ -196,6 +200,23 @@ if [ ! -e "${HOME}/.kerndesk-launchers-v1" ]; then
     fi
   done
   touch "${HOME}/.kerndesk-launchers-v1"
+fi
+
+# Older Omarchy profiles lack the new titlebar icon in this stock shortcut.
+# Compare the entire file with that one metadata line removed. Never move a
+# customised or restored launcher, even if it runs the same command.
+if [ ! -e "${HOME}/.kerndesk-launchers-v2" ]; then
+  entry="${XDG_DATA_HOME}/applications/Activity Monitor.desktop"
+  template="/etc/skel/.local/share/applications/Activity Monitor.desktop"
+  archive="${XDG_DATA_HOME}/kerndesk/stock-launchers"
+  if [ -f "$entry" ] && [ ! -L "$entry" ] && [ -f "$template" ] && \
+    [ ! -e "$archive/Activity Monitor.desktop" ] && \
+    grep -qxF 'X-Omarchy-Titlebar-Icon=btop-logo' "$template" && \
+    sed '/^X-Omarchy-Titlebar-Icon=btop-logo$/d' "$template" | cmp -s "$entry" -; then
+    mkdir -p "$archive"
+    mv -n "$entry" "$archive/"
+  fi
+  touch "${HOME}/.kerndesk-launchers-v2"
 fi
 
 # Apply the user's selected Omarchy 4.6 theme before starting the compositor.

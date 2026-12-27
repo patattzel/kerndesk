@@ -38,3 +38,7 @@ Cloudron backs up `/app/data`. This includes private homes, the account mapping 
 KernDesk compares five labwc and Waybar configuration files with their stock checksums. Edited and intentionally removed files stay as you left them. This can preserve an old menu or dock. Compare your configuration with `/usr/share/kerndesk/skel/.config/` before merging changes manually.
 
 Unmodified duplicate launchers and web shortcuts move to a [per-user archive](./apps.md#restore-a-launcher).
+
+## Upgrading from 0.3.1
+
+Version 0.3.2 updates the two unmodified Waybar configurations. It also recognises the original Activity Monitor shortcut from older Omarchy profiles. The launcher keeps btop++ and Foot, and hides the extra terminal modes, boot repair, printing, CMake GUI and user service controls. Installed binaries and custom launchers stay available.

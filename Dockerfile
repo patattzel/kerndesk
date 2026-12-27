@@ -218,6 +218,8 @@ RUN chmod 0755 \
   && ln -sf /usr/local/bin/uwsm-app /usr/local/bin/uwsm \
   && mkdir -p /app/data /run/kerndesk /usr/share/kerndesk /usr/local/share/applications \
   && for app in \
+      "footclient.desktop" "foot-server.desktop" "cmake-gui.desktop" \
+      "cups.desktop" "limine-snapper-restore.desktop" "uuctl.desktop" \
       "xgps.desktop" "xgpsspeed.desktop" "qdbusviewer.desktop" \
       "linguist.desktop" "assistant.desktop" "designer.desktop" \
       "avahi-discover.desktop" \

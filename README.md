@@ -14,12 +14,14 @@ KernDesk runs a private Arch Linux desktop for each Cloudron user. Omarchy apps 
 
 [![KernDesk Studio desktop](docs/public/desktop.jpg)](https://patattzel.github.io/kerndesk/guide/what-is-kerndesk)
 
+**Upgrading from 0.3.1?** Save your work before switching themes. Upgrade to 0.3.2 to keep dock-launched apps open during theme changes. [Custom Waybar settings](https://patattzel.github.io/kerndesk/guide/desktop#change-the-theme).
+
 ## Using the desktop
 
 - Sign in with Cloudron. Opening KernDesk starts your desktop or reconnects to the running session. Your private home under `/app/data/users/` is part of Cloudron backups.
 - **Studio** uses labwc and software rendering. **Auto** chooses Studio. Choose **Session → Preferred desktop** to try experimental Hyprland. If it exits during startup, the toolbar reports **Studio · fallback**. Switching desktops closes open apps after confirmation.
 - **Session → Theme** changes the desktop and toolbar together. Use **Fullscreen** or hide the toolbar for more space. Open the Selkies sidebar on the left for display, clipboard and file controls. The desktop follows the browser viewport by default. If you previously set a fixed resolution in your browser, turn off manual sizing in Display settings.
-- Open apps from the Omarchy menu or right-click the desktop. The dock keeps Terminal, Files, Chromium and Omawrite alongside running apps. Updates to these shortcuts and panels replace only unmodified v0.3.0 defaults.
+- Open apps from the Omarchy menu or right-click the desktop. The dock keeps Terminal, Files, Chromium and Omawrite alongside running apps. Updates to these shortcuts and panels replace only unmodified defaults from 0.3.0 and 0.3.1.
 - **Session → Stop** releases the desktop. Save work first. Closing the tab leaves the session running until the idle timeout.
 
 ### Omarchy applications

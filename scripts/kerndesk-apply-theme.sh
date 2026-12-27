@@ -123,7 +123,6 @@ if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -S "${XDG_RUNTIME_DIR}/${WAYLAND_DISPLAY:-
       nohup swaybg -c "${BG}" >/dev/null 2>&1 &
     fi
   fi
-  if command -v waybar >/dev/null 2>&1; then
-    pkill -u "${USER}" -USR2 -x waybar 2>/dev/null || true
-  fi
+  # Waybar watches the imported theme.css. A full SIGUSR2 reload tears down
+  # the click handlers and can kill apps they launched, including editors.
 fi

@@ -2,6 +2,12 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.3.2] - 2026-12-27
+
+- Keep applications launched from the dock open during Studio theme changes. Reload Waybar colours without restarting the panel. Upgrade only unmodified configuration files.
+- Hide redundant Foot modes, boot recovery, printing, CMake GUI and user service tools in the launcher. Archive the older stock Activity Monitor duplicate and preserve restored or edited launchers.
+- Link to the searchable KernDesk documentation with screenshots, shortcuts, agent setup and a video trimming walkthrough.
+
 ## [0.3.1] - 2026-12-27
 
 - Refresh Omarchy to 4.6.3 or newer. Require Folio, Omawrite, Omaview, Omacalc and Omacut. Move unused stock web shortcuts and duplicate launchers to a per-user archive.

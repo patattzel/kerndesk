@@ -20,7 +20,9 @@ Use the left sidebar to adjust display settings. A fixed resolution overrides au
 
 ## Change the theme
 
-Open **Session → Theme** and choose a colour scheme. The toolbar and desktop change together. Some applications read colours when they open, so reopen an app if it keeps its previous palette.
+Open **Session → Theme** and choose a colour scheme. The toolbar and desktop change together. With 0.3.1, save your work and upgrade to 0.3.2 before switching themes. Version 0.3.1 can close apps launched from the dock. Version 0.3.2 lets Waybar watch the colour stylesheet and keeps those apps running.
+
+If you customised the dock or panel configuration and it keeps the old colours, add `"reload_style_on_change": true` to the top-level object in the corresponding `~/.config/waybar/dock.jsonc` or `config.jsonc`. Save your work before restarting the session to apply the configuration. Some applications read colours when they open, so reopen an app if it keeps its previous palette.
 
 ## Leave or stop
 

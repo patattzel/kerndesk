@@ -29,6 +29,32 @@ try {
     console.log("Browser frame", frame, "guest capture", actual);
     assert.ok(Math.abs(actual[0] - frame.width) < 16 && Math.abs(actual[1] - frame.height) < 16);
   }
+  // In 0.3.1 a full Waybar reload killed processes started by dock clicks.
+  // Start a real terminal in Studio, switch themes and check the same process.
+  const post = async (path, data) => {
+    const response = await page.request.post(new URL("/api/desktop/" + path, url).href, { data });
+    assert.ok(response.ok(), path + " returned HTTP " + response.status());
+    return response.json();
+  };
+  const frame = await desktop.boundingBox();
+  assert.ok(frame);
+  const terminal = async () => (await post("exec", { argv: ["pgrep", "-x", "foot"] })).stdout.trim();
+  assert.equal(await terminal(), "");
+  await post("actions", {
+    actions: [{ kind: "pointer", type: "click", x: Math.round(frame.width / 2) - 76,
+      y: Math.round(frame.height) - 30, button: "left" }],
+    settleMs: 500
+  });
+  let pid = await terminal();
+  for (let i = 0; i < 10 && !pid; i++) {
+    await delay(200);
+    pid = await terminal();
+  }
+  assert.match(pid, /^\d+$/, "Foot should launch from the dock");
+  await post("theme", { theme: "everforest" });
+  await delay(1200);
+  assert.equal(await terminal(), pid, "theme changes must preserve dock-launched windows");
+  console.log("Dock-launched Foot survived the theme change");
   const session = page.locator("#session-btn");
   const stream = desktop.contentFrame().locator("body");
   await stream.waitFor();

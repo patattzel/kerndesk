@@ -35,7 +35,7 @@ test("v3 desktop migration keeps local edits and deletions, upgrades stock defau
     run();
     assert.equal(readFileSync(current, "utf8"), readFileSync("container/skel/.config/" + stock, "utf8"));
     assert.equal(readFileSync(custom, "utf8"), "/* custom */");
-    assert.equal(readFileSync(version, "utf8").trim(), "4");
+    assert.equal(readFileSync(version, "utf8").trim(), "5");
     assert.throws(() => readFileSync(join(home, ".config/labwc/rc.xml")), { code: "ENOENT" });
     writeFileSync(current, "abc");
     run();
@@ -57,12 +57,19 @@ test("launcher cleanup archives only pristine shortcuts and respects restored en
     }
     writeFileSync(join(apps, "Basecamp.desktop"), "custom");
     writeFileSync(join(apps, "Notes.desktop"), "user");
+    const monitor = "Activity Monitor.desktop";
+    writeFileSync(join(stock, monitor), "Exec=btop\nX-Omarchy-Titlebar-Icon=btop-logo\n");
+    writeFileSync(join(apps, monitor), "Exec=btop\n");
     const script = session.slice(session.indexOf("# Per-user desktop entries"), session.indexOf("# Apply the user"))
-      .replace("/etc/skel/.local/share/applications", stock);
+      .replaceAll("/etc/skel/.local/share/applications", stock);
     const run = () => execFileSync("bash", ["-euc", script], {
       env: { ...process.env, HOME: home, XDG_DATA_HOME: home },
     });
     run();
+    assert.equal(readFileSync(join(home, "kerndesk/stock-launchers", monitor), "utf8"), "Exec=btop\n");
+    writeFileSync(join(apps, monitor), "Exec=btop\n");
+    run();
+    assert.equal(readFileSync(join(apps, monitor), "utf8"), "Exec=btop\n");
     assert.equal(readFileSync(join(home, "kerndesk/stock-launchers/Amap.desktop"), "utf8"), "stock");
     assert.throws(() => readFileSync(join(apps, "Amap.desktop")), {code:"ENOENT"});
     assert.equal(readFileSync(join(apps, "Basecamp.desktop"), "utf8"), "custom");
@@ -70,6 +77,34 @@ test("launcher cleanup archives only pristine shortcuts and respects restored en
     writeFileSync(join(apps, "Amap.desktop"), "stock");
     run();
     assert.equal(readFileSync(join(apps, "Amap.desktop"), "utf8"), "stock");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a v4 profile upgrades stock Waybar files for CSS-only theme changes", () => {
+  const home = mkdtempSync(join(tmpdir(), "kerndesk-panel-"));
+  try {
+    const folder = join(home, ".config/waybar");
+    mkdirSync(folder, { recursive: true });
+    const version = join(home, ".kerndesk-skel-version");
+    writeFileSync(version, "4\n");
+    const names = ["dock.jsonc", "config.jsonc"];
+    for (const name of names) {
+      const supplied = readFileSync("container/skel/.config/waybar/" + name, "utf8");
+      assert.equal(JSON.parse(supplied).reload_style_on_change, true);
+      writeFileSync(join(folder, name), supplied.replace('  "reload_style_on_change": true,\n', ""));
+    }
+    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Per-user desktop entries"))
+      .replaceAll("/usr/share/kerndesk/skel", "container/skel");
+    execFileSync("bash", ["-euc", script], {
+      env: { ...process.env, HOME: home, SKEL_VER_FILE: version },
+    });
+    assert.equal(readFileSync(version, "utf8").trim(), "5");
+    for (const name of names) {
+      assert.equal(JSON.parse(readFileSync(join(folder, name), "utf8")).reload_style_on_change, true);
+    }
+    assert.doesNotMatch(readFileSync("scripts/kerndesk-apply-theme.sh", "utf8"), /^\s*pkill.*waybar/m);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

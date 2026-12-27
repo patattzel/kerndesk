@@ -36,6 +36,29 @@ Open **Terminal** and run `wlr-randr`. Compare the current mode with the streami
 
 Make the window narrower and run the command again. If the mode stays fixed, check [manual sizing and HiDPI](./faq.md#small-desktop).
 
+## Trim a video in Omacut
+
+1. Open **Trim Video (Omacut)** from the Studio desktop menu, then choose **Open a video**.
+2. Drag the two yellow handles along the timeline. The shaded regions are outside the selection. Here a five-second test pattern has been trimmed to 2.96 seconds.
+3. Click the downward arrow on the right to export. Check the proposed filename and folder. Save the result as a separate file and open it in Omaview.
+
+![Omacut with a 2.96-second selection between the yellow handles](/trim.jpg)
+
+To reproduce the example, run these commands in Foot. The first command generates a silent five-second clip. The `-n` option keeps an existing file of the same name intact.
+
+```sh
+ffmpeg -v error -f lavfi -i testsrc2 -t 5 -g 12 -n /tmp/kd031clip.mp4
+omacut /tmp/kd031clip.mp4
+```
+
+If you kept the suggested name in `/tmp`, check the exported duration after closing Omacut.
+
+```sh
+ffprobe -v error -show_entries format=duration /tmp/kd031clip_trimmed.mp4
+```
+
+Use a folder under Home for clips you want to keep. Temporary files disappear when the container is replaced.
+
 ## Preview a picture
 
 Open a sample image already included in the app from Foot.
