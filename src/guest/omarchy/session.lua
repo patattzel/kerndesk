@@ -15,6 +15,10 @@ hl.env("ELECTRON_OZONE_PLATFORM_HINT", "wayland")
 hl.env("ADW_DISABLE_PORTAL", "1")
 hl.env("GTK_USE_PORTAL", "0")
 
+-- The session bus starts before the user desktop. Publish only the user
+-- environment needed by activated file choosers, including on older images.
+o.exec_on_start("dbus-update-activation-environment HOME XDG_RUNTIME_DIR GDK_BACKEND GSK_RENDERER GTK_A11Y")
+
 hl.config({
   cursor = { no_hardware_cursors = true },
   animations = { enabled = false },

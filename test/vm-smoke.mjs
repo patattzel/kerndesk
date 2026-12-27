@@ -90,6 +90,29 @@ async function run(round) {
       );
       console.log("Tiled windows, keyboard terminal, and close verified");
     }
+    // A mapped app window alone can hide a broken D-Bus activation environment.
+    // Use a fresh session for each app so both exercise a cold portal.
+    const media = round === 1 ? "omaview" : "omacut";
+    const canvas = page.locator("canvas");
+    await canvas.press("ControlLeft+AltLeft+KeyD", { delay: 100 });
+    await page.waitForTimeout(1800);
+    await page.keyboard.type(media, { delay: 100 });
+    await page.keyboard.press("Enter");
+    await waitForGuest(d => d.includes("class: " + media), media);
+    // Omaview floats in the middle, Omacut tiles next to the first terminal.
+    const bounds = await canvas.boundingBox();
+    assert.ok(bounds);
+    await canvas.click({ position: {
+      x: bounds.width * (round === 1 ? 0.5 : 0.75),
+      y: bounds.height * 0.53,
+    } });
+    await waitForGuest(d => d.includes("class: folio-chooser"), media + " file chooser");
+    await snap(media + "-chooser");
+    await page.keyboard.press("Escape");
+    await waitForGuest(d => !d.includes("class: folio-chooser"), "Dismiss file chooser");
+    await canvas.press("ControlLeft+AltLeft+KeyQ", { delay: 100 });
+    await waitForGuest(d => !d.includes("class: " + media), "Close " + media);
+    console.log("Verified native file chooser", media);
     if (install) {
       for (const app of ["omacharts", "hype", "omafeed", "omadesign"]) {
         await click("apps");

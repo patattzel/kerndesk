@@ -36,11 +36,21 @@ Closing the last connection starts the idle period. The default is 20 minutes. A
 
 A read token exposes four tools. For clicks, commands or writing files, review the [permission table](./api-and-mcp.md#tool-permissions) before issuing an exec token. For HTTP 401, check the server URL, token expiry and Authorization header. For HTTP 403, check the requested operation and scope. Opening `/mcp` in a browser sends GET. An authenticated GET can return 405 because tools use POST.
 
+## Why can’t Omaview or Omacut open the file chooser?
+
+In the **browser guest** on 0.4.1, an app can start but report that the XDG desktop portal file chooser is unavailable. The session bus needs the desktop user's environment. Open `~/.config/hypr/autostart.lua` in the guest. Keep existing entries. If the following line is missing, add it once.
+
+```lua
+o.exec_on_start("dbus-update-activation-environment HOME XDG_RUNTIME_DIR GDK_BACKEND GSK_RENDERER GTK_A11Y")
+```
+
+Save the file and your open documents, choose **Save**, then **Studio**. Reopen Omarchy and select the play icon in Media Viewer or **Open a video** in Omacut. The Folio chooser should open in Pictures or Videos. This applies to the guest profile and requires no sudo. Remove just the added line to undo it. Studio uses a separate desktop session.
+
 ## Why does Chromium ask to unlock a keyring?
 
 Starting Studio Chromium without arguments opens a guest window with a separate runtime profile. Guest browsing history and sign-ins are temporary. Your saved profile stays in your home folder. Run `KERNDESK_CHROMIUM_PROFILE=persistent chromium` in Foot to open it. Explicit arguments such as a URL also use the regular profile.
 
-Cloudron sign-in does not unlock the Linux keyring. If you just want a new tab, select **Cancel** or press Escape. The prompt may appear twice. Saved secrets remain locked. Keep the keyring protected. Use your local browser for sensitive or untrusted sites.
+The keyring prompt can also appear in a guest window. Cloudron sign-in does not unlock the Linux keyring. If you just want a new tab, select **Cancel** or press Escape. The prompt may appear twice. Saved secrets remain locked. Keep the keyring protected. Use your local browser for sensitive or untrusted sites.
 
 ## Why does btop close immediately?
 
