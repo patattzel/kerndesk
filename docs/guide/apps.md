@@ -38,3 +38,22 @@ cp -i "$HOME/.local/share/kerndesk/stock-launchers/YouTube.desktop" \
 ```
 
 Reopen the launcher. Restored entries survive subsequent sign-ins.
+
+## Can I install more Omarchy apps?
+
+Yes, a maintainer can add a compatible package to the Cloudron image. The Omarchy button in Studio launches installed apps. The [upstream package installer](https://github.com/omacom/omarchy/blob/v4.6.3/bin/omarchy-pkg-install) runs `sudo pacman`. KernDesk uses a read-only system filesystem and ordinary desktop accounts, so this installer is unavailable inside a running session.
+
+| What you need | How to add it |
+| --- | --- |
+| An app already in the image | Open the launcher and search by its display name. Check **Media Viewer** for Omaview or **Write** for Omawrite. |
+| A favourite website | Bookmark its URL in a browser. A web shortcut opens a site and does not install a Linux package. |
+| Another native Omarchy app | Ask the maintainer to include its package in the next image. All desktop accounts get the app after the Cloudron update. |
+
+For example, [Hype](https://github.com/omacom/hype) is a candidate for editing Markdown presentations. It is not bundled in 0.3.3. Availability in the Omarchy package repository alone does not establish compatibility with this container.
+
+### For image maintainers
+
+1. Verify the package source, licence and dependencies for x86_64. Check whether it needs a GPU, host devices, elevated privileges or a system service.
+2. Include the package in the installation step of the [Dockerfile](https://github.com/patattzel/kerndesk/blob/main/Dockerfile). Check the executable and its desktop entry in the image.
+3. Start the app as a normal user in the read-only test container. Try a real task, check that files under Home survive a restart and confirm the launcher still works.
+4. Publish the tested image through the release workflow and update through Cloudron. Keep the existing user permissions and container restrictions.
