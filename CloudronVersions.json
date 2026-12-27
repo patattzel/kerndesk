@@ -588,6 +588,54 @@
       "creationDate": "Sun, 27 Dec 2026 13:06:24 GMT",
       "ts": "Sun, 27 Dec 2026 13:06:24 GMT",
       "publishState": "published"
+    },
+    "0.3.4": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at up to 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- Open **Apps** in the toolbar to add Hype, OmaCharts, OmaFeed and OmaDesign to your personal launcher. Open an app immediately or remove its shortcut without losing files or closing windows.\n- Bundle the four checksum-pinned packages in the image. Keep the default launcher compact and preserve custom entries.\n- Show only the current folder in the default terminal prompt. Size new Foot windows for btop and keep customised terminal settings.\n- Test the catalog in Chrome and Wayland, including launcher persistence, profile isolation and browser-session permissions.",
+        "version": "0.3.4",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/b92cd0dff94a1152ffda0a72c47be983553f00cf/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/b92cd0dff94a1152ffda0a72c47be983553f00cf/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://patattzel.github.io/kerndesk/",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/b92cd0dff94a1152ffda0a72c47be983553f00cf",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Open **Session** to change themes, manage API access, switch desktops or stop the session. **Auto** starts Studio. Hyprland is experimental. Save your work before switching.\n4. Open **Apps** to add Hype, OmaCharts, OmaFeed or OmaDesign to your launcher. **Remove** hides the shortcut and keeps your files.\n5. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:4f608d4b82565c530862da8a953d11dbd959c35f6b5c5d0d895b626a1dc62f0f"
+      },
+      "creationDate": "Sun, 27 Dec 2026 13:44:39 GMT",
+      "ts": "Sun, 27 Dec 2026 13:44:39 GMT",
+      "publishState": "published"
     }
   }
 }
