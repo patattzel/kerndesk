@@ -51,3 +51,18 @@
 @media (max-width: 959px) {
   .VPHomeHero .image-container { width: min(92vw, 540px); height: min(61vw, 350px); }
 }
+
+/* Leave space around the rectangular desktop preview on stacked layouts. */
+@media (max-width: 959px) {
+  .VPHomeHero .container .image { margin: -36px -24px 0; }
+}
+@media (min-width: 640px) and (max-width: 959px) {
+  .VPHomeHero .container .image { margin-top: -68px; }
+}
+
+/* Keep the search button and overflow menu reachable on tablets. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .VPNavBar .DocSearch-Button .DocSearch-Button-Placeholder,
+  .VPNavBar .DocSearch-Button .DocSearch-Button-Keys { display: none !important; }
+  .VPNavBar .DocSearch-Button { width: 40px !important; justify-content: center; }
+}
