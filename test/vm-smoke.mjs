@@ -9,7 +9,7 @@ const output = "managed-test-results/output/playwright";
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const install = process.argv.includes("--install");
-const target = process.env.TEST_OMARCHY_VERSION || "4.6.3";
+const target = "4.6.3";
 async function run(round) {
   const context = await browser.newContext({ viewport: { width: 1152, height: 762 } });
   const page = await context.newPage();
@@ -24,6 +24,7 @@ async function run(round) {
     await page.locator("#check:enabled").waitFor({ timeout: 30000 });
     const data = await by("probe").textContent();
     await page.keyboard.press("Escape");
+    await page.locator("canvas:focus").waitFor({ timeout: 3000 });
     return data;
   };
   const waitForGuest = async (predicate, description) => {
@@ -61,7 +62,7 @@ async function run(round) {
         "Second terminal",
       );
       console.log("Second terminal opened");
-      await page.keyboard.press("ControlLeft+AltLeft+KeyQ");
+      await page.locator("canvas").press("ControlLeft+AltLeft+KeyQ", { delay: 100 });
       await waitForGuest(
         (data) => (data.match(/class: kerndesk-terminal/g) || []).length === 1,
         "One terminal after Super+Q",
@@ -78,19 +79,42 @@ async function run(round) {
       await page.keyboard.press("Escape");
       await waitForGuest((data) => !/namespace: omarchy-menu/.test(data), "Dismissed menu");
     }
+    if (round === 1) {
+      await page.locator("canvas").press("ControlLeft+AltLeft+Enter", { delay: 100 });
+      await waitForGuest((d) => (d.match(/class: kerndesk-terminal/g) || []).length === 2, "Keyboard terminal");
+      await snap("split");
+      await page.locator("canvas").press("ControlLeft+AltLeft+KeyQ", { delay: 100 });
+      await waitForGuest(
+        (d) => (d.match(/class: kerndesk-terminal/g) || []).length === 1,
+        "Close extra terminal",
+      );
+      console.log("Tiled windows, keyboard terminal, and close verified");
+    }
     if (install) {
-      await click("apps");
-      const item = page.locator('[data-app="omacharts"]');
-      if (round === 1 && (await item.textContent()) === "Install") {
+      for (const app of ["omacharts", "hype", "omafeed", "omadesign"]) {
+        await click("apps");
+        const item = page.locator('[data-app="' + app + '"]');
+        if (round === 1 && (await item.textContent()) === "Install") {
+          const time = Date.now();
+          await item.click();
+          await page.locator('[data-app="' + app + '"]:enabled').waitFor({ timeout: 280000 });
+          console.log((await by("result").textContent()).slice(-600), (Date.now() - time) / 1000 + " s");
+        }
+        assert.equal(await item.textContent(), "Open");
+        if (round === 2 && app !== "omacharts") {
+          await page.keyboard.press("Escape");
+          console.log("Package retained", app);
+          continue;
+        }
         await item.click();
-        await page.locator('[data-app="omacharts"]:enabled').waitFor({ timeout: 180000 });
-        console.log((await by("result").textContent()).slice(-900));
+        const re = new RegExp("class: .*" + app, "i");
+        await waitForGuest((data) => re.test(data), app);
+        await page.waitForTimeout(5000);
+        await snap(app);
+        console.log("Window verified", app);
+        await page.locator("canvas").press("ControlLeft+AltLeft+KeyQ", { delay: 100 });
+        await waitForGuest((data) => !re.test(data), "Closed " + app);
       }
-      assert.equal(await item.textContent(), "Open");
-      await item.click();
-      await waitForGuest((data) => /class: .*omacharts/i.test(data), "OmaCharts");
-      await snap("app");
-      console.log("OmaCharts window verified");
     }
     await click("save");
     await page.locator("#state").filter({ hasText: "Saved " }).waitFor({ timeout: 90000 });

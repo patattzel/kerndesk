@@ -4,6 +4,8 @@ Choose **Omarchy in the browser** after signing in. From Studio, open **Session 
 
 This desktop runs an ARM64 Arch Linux guest with Hyprland on your device. It uses two virtual CPUs and 1536 MiB of guest RAM, plus memory for graphics and disk changes. Use a recent desktop Chrome with WebGL 2, WebAssembly JSPI, IndexedDB and cross-origin isolation over HTTPS. If the browser cannot start the guest, select **Studio**. Studio streams a desktop from the server and works with the agent API.
 
+![Two tiled Foot terminals under the Omarchy bar in Chrome](/browser-vm.png)
+
 ## Try the desktop
 
 Click inside the desktop before typing. On a Mac use Option for Alt.

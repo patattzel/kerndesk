@@ -158,3 +158,14 @@ docker run --rm --read-only \
 ## Documentation development
 
 From the repository root, run `npm ci --prefix docs` and `npm run dev --prefix docs`. Use `npm run build --prefix docs` to verify links and build the static site for GitHub Pages.
+
+
+### Verify the browser guest
+
+Run the following against a disposable loopback instance built from this branch with an empty data directory and a local Chrome installation. The optional `--install` flag uses the public ARM64 package repositories and saves the installed apps to the test disk.
+
+```sh
+node test/vm-smoke.mjs http://127.0.0.1:3000/ --install
+```
+
+The check boots two clean browser contexts in sequence, verifies guest sudo, the native menu, window tiling, keyboard input and lease exclusion, then tests saved packages across a restart. Screenshots go to `managed-test-results/output/playwright`.
