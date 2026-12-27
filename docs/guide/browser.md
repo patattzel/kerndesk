@@ -1,6 +1,6 @@
 # Run Omarchy in the browser
 
-Choose **Omarchy in the browser** after signing in. From Studio, open **Session → Open Omarchy in browser**. The first boot downloads parts of a Linux image. Keep the tab open until Foot appears. Use **Session details** in the top bar to see progress.
+Choose **Omarchy in the browser** after signing in. From Studio, open **Session → Open Omarchy in browser**. The first boot downloads parts of a Linux image. Keep the tab open until Foot appears. The terminal is usable while the menu loads. The Omarchy button becomes available when the shell responds. Use **Session details** in the top bar to see progress.
 
 This desktop runs an ARM64 Arch Linux guest with Hyprland on your device. It uses two virtual CPUs and 1536 MiB of guest RAM, plus memory for graphics and disk changes. Use a recent desktop Chrome with WebGL 2, WebAssembly JSPI, IndexedDB and cross-origin isolation over HTTPS. If the browser cannot start the guest, select **Studio**. Studio streams a desktop from the server and works with the agent API.
 
@@ -14,6 +14,8 @@ Click inside the desktop before typing. On a Mac use Option for Alt.
 | Search installed applications | Ctrl + Alt + D |
 | Start Foot | Ctrl + Alt + Enter |
 | Close the focused window | Ctrl + Alt + Q |
+| Return focus to the toolbar | Ctrl + Esc |
+| Paste text into the guest | Command + V on macOS, Ctrl + Shift + V elsewhere |
 
 The toolbar also opens the menu and terminal when the host reserves a shortcut. **Fullscreen** requests keyboard lock on supported browsers.
 

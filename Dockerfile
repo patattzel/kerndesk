@@ -6,8 +6,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -r /var/lib/apt/lists
 WORKDIR /build
 COPY scripts/kerndesk-uwsm-app.sh scripts/kerndesk-xdg-terminal-exec.sh scripts/build-omarchy.sh scripts/omarchy-packages.lock scripts/omarchy-disabled-build-hooks.txt ./scripts/
-COPY src/guest/omarchy ./src/guest/omarchy
-RUN bash scripts/build-omarchy.sh /out/omarchy-4.6.3.erofs
+COPY src/guest/omarchy/init.sh src/guest/omarchy/poweroff.sh src/guest/omarchy/prepare-image.sh src/guest/omarchy/kerndesk-*.sh ./src/guest/omarchy/
+RUN --mount=type=cache,target=/root/.cache/kerndesk/omarchy bash scripts/build-omarchy.sh /out/omarchy-4.6.3.erofs
 
 FROM scratch AS omarchy-image
 COPY --from=omarchy-builder /out/ /

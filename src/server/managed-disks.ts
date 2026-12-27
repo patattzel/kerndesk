@@ -39,7 +39,10 @@ export type Lease = {
 };
 
 export class DesktopError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -65,11 +68,13 @@ export class ManagedDisks {
   }
 
   private dataTemplate() {
-    return (this.template ??= loadKernelModule(bundledKernelUrl, { what: "kernel", readFile }).then(module => {
-      const template = bundledBoot(module).datadisk;
-      if (!template) throw new Error("Unkernel data disk template is missing.");
-      return template;
-    }));
+    return (this.template ??= loadKernelModule(bundledKernelUrl, { what: "kernel", readFile }).then(
+      (module) => {
+        const template = bundledBoot(module).datadisk;
+        if (!template) throw new Error("Unkernel data disk template is missing.");
+        return template;
+      },
+    ));
   }
 
   private async cleanupStaging(lease: Lease) {
@@ -122,7 +127,7 @@ export class ManagedDisks {
             await rm(join(directory, name), { force: true }).catch(() => {});
           }
         }
-        const info = await stat(path).catch(async error => {
+        const info = await stat(path).catch(async (error) => {
           if (error.code !== "ENOENT") throw error;
           const temporary = `${path}.${randomBytes(8).toString("hex")}.tmp`;
           try {
@@ -133,7 +138,8 @@ export class ManagedDisks {
           }
           return stat(path);
         });
-        if (!info.isFile() || info.size < 512 || info.size % 512) throw new Error("Invalid virtual disk image.");
+        if (!info.isFile() || info.size < 512 || info.size % 512)
+          throw new Error("Invalid virtual disk image.");
         await access(path, constants.R_OK | constants.W_OK);
         lease.size = info.size;
         lease.etag = `"kd-${info.size}-${Math.trunc(info.mtimeMs)}"`;
@@ -157,12 +163,16 @@ export class ManagedDisks {
         await this.lock(owner, async () => {
           const current = this.leases.get(owner);
           if (current === lease && current.expires <= Date.now()) await this.stopLease(owner, current);
-        }).catch(error => console.error("Desktop lease cleanup:", error));
+        }).catch((error) => console.error("Desktop lease cleanup:", error));
       }
     }
   }
 
-  async withLease<T>(owner: string, token: string | undefined, action: (lease: Lease) => Promise<T>): Promise<T> {
+  async withLease<T>(
+    owner: string,
+    token: string | undefined,
+    action: (lease: Lease) => Promise<T>,
+  ): Promise<T> {
     return this.lock(owner, async () => {
       const lease = this.leases.get(owner);
       if (!lease || !token || lease.token !== token || lease.expires <= Date.now()) {
@@ -179,7 +189,7 @@ export class ManagedDisks {
   }
 
   async beginSync(owner: string, token: string | undefined): Promise<{ syncId: string }> {
-    return this.withLease(owner, token, async lease => {
+    return this.withLease(owner, token, async (lease) => {
       await this.cleanupStaging(lease);
       const id = randomBytes(16).toString("base64url");
       const path = join(lease.directory, `.sync-${id}.stage`);
@@ -202,26 +212,41 @@ export class ManagedDisks {
     token: string | undefined,
     syncId: string,
     diskOffset: number,
-    data: Buffer
+    data: Buffer,
+    zeroLength?: number,
   ): Promise<void> {
-    return this.withLease(owner, token, async lease => {
+    return this.withLease(owner, token, async (lease) => {
       const staging = lease.staging;
       if (!staging || staging.id !== syncId) {
         throw new DesktopError(409, "Sync transaction is missing or expired.");
       }
+      const length = zeroLength ?? data.length;
       if (
-        !Number.isSafeInteger(diskOffset) || diskOffset < 0 ||
+        !Number.isSafeInteger(diskOffset) ||
+        diskOffset < 0 ||
         diskOffset % 512 ||
-        data.length < 512 ||
-        data.length % 512 ||
-        data.length > maxTransfer ||
-        diskOffset + data.length > lease.size
+        !Number.isSafeInteger(length) ||
+        length < 512 ||
+        length % 512 ||
+        length > maxTransfer ||
+        diskOffset + length > lease.size
       ) {
         throw new DesktopError(416, "Invalid staged disk transfer.");
       }
-      if (staging.stageSize + data.length > maxStagedSyncBytes) {
+      if (staging.stageSize + length > maxStagedSyncBytes) {
         await this.cleanupStaging(lease);
         throw new DesktopError(413, "Sync transaction exceeds maximum staged size.");
+      }
+      if (zeroLength !== undefined) {
+        // Read the staging file, including earlier writes in this transaction.
+        const prior = Buffer.allocUnsafe(length);
+        const { bytesRead } = await staging.handle.read(prior, 0, length, diskOffset);
+        if (bytesRead === length && !prior.some(Boolean)) {
+          staging.stageSize += length;
+          staging.extents++;
+          return;
+        }
+        data = Buffer.alloc(length);
       }
       let done = 0;
       while (done < data.length) {
@@ -237,9 +262,9 @@ export class ManagedDisks {
   async commitSync(
     owner: string,
     token: string | undefined,
-    syncId: string
+    syncId: string,
   ): Promise<{ extents: number; bytes: number; generation: number }> {
-    return this.withLease(owner, token, async lease => {
+    return this.withLease(owner, token, async (lease) => {
       const staging = lease.staging;
       if (!staging || staging.id !== syncId) {
         throw new DesktopError(409, "Sync transaction is missing or expired.");
@@ -251,7 +276,11 @@ export class ManagedDisks {
         lease.handle = undefined;
         await rename(staging.path, lease.path);
         const dir = await open(lease.directory, "r");
-        try { await dir.sync(); } finally { await dir.close(); }
+        try {
+          await dir.sync();
+        } finally {
+          await dir.close();
+        }
         return { extents: staging.extents, bytes: staging.stageSize, generation: ++lease.generation };
       } finally {
         await this.cleanupStaging(lease);
@@ -260,7 +289,7 @@ export class ManagedDisks {
   }
 
   async abortSync(owner: string, token: string | undefined, syncId: string): Promise<void> {
-    return this.withLease(owner, token, async lease => {
+    return this.withLease(owner, token, async (lease) => {
       if (lease.staging?.id === syncId) await this.cleanupStaging(lease);
     });
   }
@@ -277,19 +306,19 @@ export class ManagedDisks {
   }
 
   stop(owner: string, token: string | undefined) {
-    return this.withLease(owner, token, lease => this.stopLease(owner, lease));
+    return this.withLease(owner, token, (lease) => this.stopLease(owner, lease));
   }
 
   async close() {
     this.closing = true;
     clearInterval(this.reaper);
     await Promise.allSettled(
-      [...this.leases.keys()].map(owner =>
+      [...this.leases.keys()].map((owner) =>
         this.lock(owner, async () => {
           const lease = this.leases.get(owner);
           if (lease) await this.stopLease(owner, lease);
-        })
-      )
+        }),
+      ),
     );
   }
 }

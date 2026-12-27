@@ -15,7 +15,7 @@ export class DesktopConnection {
   private constructor(
     readonly token: string,
     readonly size: number,
-    readonly etag?: string
+    readonly etag?: string,
   ) {}
 
   static async open() {
@@ -23,7 +23,7 @@ export class DesktopConnection {
       await fetch(`${api}/session`, {
         method: "POST",
         signal: AbortSignal.timeout(30_000),
-      })
+      }),
     );
     const data = (await response.json()) as {
       token: string;
@@ -52,23 +52,25 @@ export class DesktopConnection {
         headers,
         cache: "no-store",
         signal: AbortSignal.any([options.signal ?? new AbortController().signal, AbortSignal.timeout(45_000)]),
-      })
+      }),
     );
   }
 
   heartbeat(onFailure: (error: unknown) => void) {
     const id = window.setInterval(() => {
-      void this.request("/session").catch(error => {
-        clearInterval(id);
-        onFailure(error);
-      });
+      // Keep retrying short network outages within the 90-second lease.
+      void this.request("/session", { signal: AbortSignal.timeout(15000) }).catch(onFailure);
     }, 20_000);
     return () => clearInterval(id);
   }
 
   close() {
     return (this.closing ??= this.request("/session", { method: "DELETE", keepalive: true }).then(
-      async response => ((await response.json()) as { clean: boolean }).clean
+      async (response) => ((await response.json()) as { clean: boolean }).clean,
+      (error) => {
+        this.closing = undefined;
+        throw error;
+      },
     ));
   }
 }
@@ -99,9 +101,9 @@ export class CloudOverlaySyncer {
   async sync(
     storeName: string,
     connection: DesktopConnection,
-    opts: OverlaySyncOptions = {}
+    opts: OverlaySyncOptions = {},
   ): Promise<OverlaySyncResult> {
-    if (typeof indexedDB === "undefined") return { blocksSynced: 0, bytesSynced: 0 };
+    if (typeof indexedDB === "undefined") throw new Error("Browser storage unavailable.");
     const store = new IdbStore(storeName);
 
     try {
@@ -112,7 +114,7 @@ export class CloudOverlaySyncer {
       const dirtyEntries: Array<[number, Uint8Array]> = [];
       for (const [blockIdx, data] of snapshot) {
         const previous = this.committed.get(blockIdx);
-        if (!previous || previous.length !== data.length || !data.every((byte,i) => byte === previous[i])) {
+        if (!previous || previous.length !== data.length || !data.every((byte, i) => byte === previous[i])) {
           dirtyEntries.push([blockIdx, data]);
         }
       }
@@ -143,9 +145,7 @@ export class CloudOverlaySyncer {
           const offset = runStart * PAGE_SIZE;
           const maxBytes = Math.min(runBlocks.length * PAGE_SIZE, connection.size - offset);
           if (maxBytes <= 0) {
-            runStart = -1;
-            runBlocks = [];
-            return;
+            throw new Error("A changed block falls outside the virtual disk.");
           }
           const payload = new Uint8Array(maxBytes);
           for (let i = 0; i < runBlocks.length; i++) {
@@ -156,13 +156,19 @@ export class CloudOverlaySyncer {
               payload.set(block.subarray(0, Math.min(block.length, maxBytes - dst)), dst);
             }
           }
-          await connection.request(`/sync/${encodeURIComponent(syncId)}?offset=${offset}&length=${payload.length}`, {
-            method: "PUT",
-            headers: { "Content-Type": "application/octet-stream" },
-            body: payload,
-          });
+          // TRIM and lazy ext4 initialization produce long runs of cleared blocks.
+          const zero = !new Uint32Array(payload.buffer).some(Boolean);
+          const body = zero ? Uint8Array.of(0) : payload;
+          await connection.request(
+            `/sync/${encodeURIComponent(syncId)}?offset=${offset}&length=${payload.length}${zero ? "&zero=1" : ""}`,
+            {
+              method: "PUT",
+              headers: { "Content-Type": "application/octet-stream" },
+              body,
+            },
+          );
           blocksSynced += runBlocks.length;
-          bytesSynced += payload.length;
+          bytesSynced += body.length;
           runStart = -1;
           runBlocks = [];
         };

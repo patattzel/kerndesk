@@ -96,9 +96,8 @@ if [ ! -e "$theme_state/theme.name" ]; then
 fi
 
 config="$XDG_RUNTIME_DIR/kerndesk-session.lua"
-cat > "$config" <<'LUA'
-dofile("/usr/local/share/kerndesk/omarchy.lua")
-LUA
+# The web entrypoint supplies the current session policy as a literal argument.
+printf '%s\n' "${1:?Missing Hyprland session configuration}" > "$config"
 
 # Wait for both Wayland and Hyprland's control socket with tight 100ms polling.
 start-hyprland -- --config "$config" > "$XDG_RUNTIME_DIR/kerndesk-hyprland.log" 2>&1 &

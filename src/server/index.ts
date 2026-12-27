@@ -12,7 +12,7 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(port, host, () => {
-  console.log(`[kerndesk] Native Omarchy + Selkies gateway listening on http://${host}:${port}`);
+  console.log(`[kerndesk] Omarchy browser and Studio gateway listening on http://${host}:${port}`);
 });
 
 const shutdown = () => {

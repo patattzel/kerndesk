@@ -328,11 +328,14 @@ export function attachInput(canvas: HTMLCanvasElement, input?: DesktopInput, cb:
         if (event.ctrlKey && event.code === "Escape") {
           event.preventDefault();
           releaseAllKeys();
-          const terminal = document.querySelector<HTMLButtonElement>("#terminal-toggle");
-          (terminal && !terminal.hidden ? terminal : document.querySelector<HTMLButtonElement>("#stop"))?.focus();
+          document.getElementById("details")?.focus();
           return;
         }
 
+        if (!isMac && event.ctrlKey && event.shiftKey && !event.altKey && event.code === "KeyV" && cb.onPaste) {
+          if (isDown) releaseAllKeys();
+          return;
+        }
         // On macOS, let Cmd+V trigger the native paste event cleanly instead of getting stuck
         if (isMac && event.metaKey && !event.ctrlKey && !event.altKey) {
           if (event.code === "KeyV") {

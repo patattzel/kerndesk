@@ -1,12 +1,5 @@
 name: Build Omarchy browser guest
 on:
-  push:
-    branches-ignore: [main]
-    paths:
-      - 'src/guest/**'
-      - 'scripts/build-omarchy.sh'
-      - 'scripts/omarchy-*'
-      - '.github/workflows/guest.yml'
   workflow_dispatch:
 permissions:
   contents: read

@@ -32,7 +32,7 @@ const WS_HIGH_WATER_BYTES = 512 * 1024;
 const WS_LOW_WATER_BYTES = 128 * 1024;
 const CONNECT_TIMEOUT_MS = 15_000;
 const MAX_STREAMS_PER_CLIENT = 48;
-
+const publicDns = new Set(["1.1.1.1", "8.8.8.8", "9.9.9.9", "1.0.0.1", "8.8.4.4"]);
 
 function parseIpv6Groups(ip: string): number[] | null {
   const zoneIdx = ip.indexOf("%");
@@ -48,7 +48,7 @@ function parseIpv6Groups(ip: string): number[] | null {
       const tok = tokens[i];
       if (tok.includes(".")) {
         if (i !== tokens.length - 1 || !net.isIPv4(tok)) return null;
-        const octets = tok.split(".").map(n => Number.parseInt(n, 10));
+        const octets = tok.split(".").map((n) => Number.parseInt(n, 10));
         out.push((octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]);
       } else {
         if (!/^[0-9a-f]{1,4}$/.test(tok)) return null;
@@ -87,16 +87,20 @@ function isBlockedIpv4Octets(a: number, b: number, c: number, _d: number): boole
 export function isBlockedIp(ip: string): boolean {
   const family = net.isIP(ip);
   if (family === 4) {
-    const parts = ip.split(".").map(n => Number.parseInt(n, 10));
-    if (parts.length !== 4 || parts.some(n => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const parts = ip.split(".").map((n) => Number.parseInt(n, 10));
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
     return isBlockedIpv4Octets(parts[0], parts[1], parts[2], parts[3]);
   }
   if (family === 6) {
     const g = parseIpv6Groups(ip);
     if (!g) return true;
     // Only global unicast. Exclude tunnelling, translation and documentation prefixes.
-    return (g[0] & 0xe000) !== 0x2000 || g[0] === 0x2002 ||
-      (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) || g[0] === 0x3fff;
+    return (
+      (g[0] & 0xe000) !== 0x2000 ||
+      g[0] === 0x2002 ||
+      (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) ||
+      g[0] === 0x3fff
+    );
   }
   return true;
 }
@@ -137,16 +141,18 @@ export class SafeWispServer {
   private readonly clients = new Map<string, WebSocket>();
 
   upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer, owner: string, valid: () => boolean) {
-    this.wss.handleUpgrade(req, socket, head, ws => {
+    this.wss.handleUpgrade(req, socket, head, (ws) => {
       this.clients.get(owner)?.terminate();
       this.clients.set(owner, ws);
-      const timer = setInterval(() => { if (!valid()) ws.terminate(); }, 3000);
+      const timer = setInterval(() => {
+        if (!valid()) ws.terminate();
+      }, 3000);
       timer.unref();
       ws.once("close", () => {
         clearInterval(timer);
         if (this.clients.get(owner) === ws) this.clients.delete(owner);
       });
-      this.handleClient(ws);
+      this.handleClient(ws, valid);
     });
   }
 
@@ -155,7 +161,7 @@ export class SafeWispServer {
     this.wss.close();
   }
 
-  private handleClient(ws: WebSocket): void {
+  private handleClient(ws: WebSocket, valid: () => boolean): void {
     const streams = new Map<number, StreamEntry>();
 
     const resumePausedStreams = () => {
@@ -170,10 +176,15 @@ export class SafeWispServer {
 
     const sendSafe = (buf: Buffer, entryForBackpressure?: StreamEntry): void => {
       if (ws.readyState !== ws.OPEN) return;
+      if (ws.bufferedAmount > 8 * WS_HIGH_WATER_BYTES) return ws.terminate();
       ws.send(buf, () => {
         resumePausedStreams();
       });
-      if (entryForBackpressure?.socket && !entryForBackpressure.pausedForWs && ws.bufferedAmount > WS_HIGH_WATER_BYTES) {
+      if (
+        entryForBackpressure?.socket &&
+        !entryForBackpressure.pausedForWs &&
+        ws.bufferedAmount > WS_HIGH_WATER_BYTES
+      ) {
         entryForBackpressure.pausedForWs = true;
         entryForBackpressure.socket.pause();
       }
@@ -194,7 +205,11 @@ export class SafeWispServer {
         entry.udpTimer = null;
       }
       if (entry.udpSocket) {
-        try { entry.udpSocket.close(); } catch { /* ignore */ }
+        try {
+          entry.udpSocket.close();
+        } catch {
+          /* ignore */
+        }
         entry.udpSocket = null;
         entry.udpConnected = false;
       }
@@ -203,7 +218,8 @@ export class SafeWispServer {
 
     sendSafe(makeContinuePacket(0, INITIAL_BUFFER_PACKETS));
 
-    ws.on("message", raw => {
+    ws.on("message", (raw) => {
+      if (!valid()) return ws.terminate();
       const msg = Buffer.isBuffer(raw) ? raw : Buffer.from(raw as ArrayBuffer);
       if (msg.byteLength < 5) return;
       const type = msg[0];
@@ -220,12 +236,17 @@ export class SafeWispServer {
         const hostname = payload.subarray(3).toString("utf8").trim();
         if (
           (streamType !== STREAM_TYPE_TCP && streamType !== STREAM_TYPE_UDP) ||
-          port < 1 || port > 65535 || !hostname || hostname.length > 255
+          port < 1 ||
+          port > 65535 ||
+          !hostname ||
+          hostname.length > 255
         ) {
           sendSafe(makeClosePacket(streamId, CLOSE_REASON_INVALID_INFO));
           return;
         }
-        if (streamType === STREAM_TYPE_TCP ? port !== 80 && port !== 443 : port !== 53 || !["1.1.1.1", "8.8.8.8", "9.9.9.9", "1.0.0.1", "8.8.4.4"].includes(hostname)) {
+        if (
+          streamType === STREAM_TYPE_TCP ? port !== 80 && port !== 443 : port !== 53 || !publicDns.has(hostname)
+        ) {
           sendSafe(makeClosePacket(streamId, CLOSE_REASON_BLOCKED));
           return;
         }
@@ -262,7 +283,8 @@ export class SafeWispServer {
           }
           entry.pendingWrites.push(copy);
         } else if (entry.socket) {
-          if (entry.socket.writableLength > 2 * 1024 * 1024) return closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
+          if (entry.socket.writableLength > 2 * 1024 * 1024)
+            return closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
           const ok = entry.socket.write(copy);
           if (!ok) {
             entry.waitingDrain = true;
@@ -275,7 +297,7 @@ export class SafeWispServer {
           }
         } else if (entry.udpSocket && entry.udpConnected) {
           this.touchUdpTimer(entry, streamId, closeStream);
-          entry.udpSocket.send(copy, err => {
+          entry.udpSocket.send(copy, (err) => {
             if (err && !entry.closed) closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
           });
         }
@@ -298,7 +320,7 @@ export class SafeWispServer {
   private touchUdpTimer(
     entry: StreamEntry,
     streamId: number,
-    closeStream: (id: number, reason: number, notifyClient: boolean) => void
+    closeStream: (id: number, reason: number, notifyClient: boolean) => void,
   ): void {
     if (entry.udpTimer) clearTimeout(entry.udpTimer);
     entry.udpTimer = setTimeout(() => closeStream(streamId, CLOSE_REASON_VOLUNTARY, true), UDP_IDLE_TIMEOUT_MS);
@@ -307,7 +329,7 @@ export class SafeWispServer {
 
   private async resolveSafeTarget(
     hostname: string,
-    port: number
+    port: number,
   ): Promise<{ ip: string; family: 4 | 6 } | { blocked: boolean }> {
     try {
       const literalFamily = net.isIP(hostname);
@@ -319,11 +341,11 @@ export class SafeWispServer {
       }
       const results = await dns.lookup(hostname, { all: true, verbatim: false });
       if (!results.length) return { blocked: false };
-      const allowed = results.filter(r => !isBlockedIp(r.address));
+      const allowed = results.filter((r) => !isBlockedIp(r.address));
       if (!allowed.length) {
         return { blocked: true };
       }
-      const preferred = allowed.find(r => r.family === 4) ?? allowed[0];
+      const preferred = allowed.find((r) => r.family === 4) ?? allowed[0];
       return { ip: preferred.address, family: preferred.family === 6 ? 6 : 4 };
     } catch {
       return { blocked: false };
@@ -336,7 +358,7 @@ export class SafeWispServer {
     port: number,
     entry: StreamEntry,
     sendSafe: (buf: Buffer, entryForBackpressure?: StreamEntry) => void,
-    closeStream: (id: number, reason: number, notifyClient: boolean) => void
+    closeStream: (id: number, reason: number, notifyClient: boolean) => void,
   ): Promise<void> {
     const resolved = await this.resolveSafeTarget(hostname, port);
     if (entry.closed) return;
@@ -349,7 +371,7 @@ export class SafeWispServer {
     entry.udpSocket = sock;
     this.touchUdpTimer(entry, streamId, closeStream);
 
-    sock.on("message", msg => {
+    sock.on("message", (msg) => {
       if (entry.closed) return;
       this.touchUdpTimer(entry, streamId, closeStream);
       sendSafe(makePacket(PACKET_DATA, streamId, msg));
@@ -365,7 +387,7 @@ export class SafeWispServer {
       entry.udpConnected = true;
       entry.connected = true;
       for (const chunk of entry.pendingWrites) {
-        sock.send(chunk, sendErr => {
+        sock.send(chunk, (sendErr) => {
           if (sendErr && !entry.closed) closeStream(streamId, CLOSE_REASON_NETWORK_ERROR, true);
         });
       }
@@ -379,7 +401,7 @@ export class SafeWispServer {
     port: number,
     entry: StreamEntry,
     sendSafe: (buf: Buffer, entryForBackpressure?: StreamEntry) => void,
-    closeStream: (id: number, reason: number, notifyClient: boolean) => void
+    closeStream: (id: number, reason: number, notifyClient: boolean) => void,
   ): Promise<void> {
     const resolved = await this.resolveSafeTarget(hostname, port);
     if (entry.closed) return;
@@ -418,12 +440,15 @@ export class SafeWispServer {
       sendSafe(makeContinuePacket(streamId, INITIAL_BUFFER_PACKETS));
     });
 
-    sock.on("data", chunk => {
+    sock.on("data", (chunk) => {
       if (entry.closed) return;
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       const maxChunk = 32768;
       for (let off = 0; off < buf.byteLength; off += maxChunk) {
-        sendSafe(makePacket(PACKET_DATA, streamId, buf.subarray(off, Math.min(off + maxChunk, buf.byteLength))), entry);
+        sendSafe(
+          makePacket(PACKET_DATA, streamId, buf.subarray(off, Math.min(off + maxChunk, buf.byteLength))),
+          entry,
+        );
       }
     });
 

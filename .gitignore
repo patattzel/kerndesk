@@ -7,3 +7,4 @@ test-results/
 managed-test-results/
 
 docs/.vitepress/cache/
+.local-data/

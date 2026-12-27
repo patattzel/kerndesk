@@ -16,7 +16,7 @@ export function desktopRoutes(
   disks: ManagedDisks,
   readSession: (req: Request) => Promise<Session | null>,
   origin?: string,
-  refreshSession?: (req: Request, res: Response) => Promise<void>
+  refreshSession?: (req: Request, res: Response) => Promise<void>,
 ) {
   const router = Router();
   router.use(async (req, res, next) => {
@@ -61,7 +61,7 @@ export function desktopRoutes(
   router.get("/disk-image", async (req, res) => {
     const rangeHeader = req.get("range");
     const leaseToken = token(req) ?? (typeof req.query.lease === "string" ? req.query.lease : undefined);
-    const result = await disks.withLease(res.locals.account, leaseToken, async lease => {
+    const result = await disks.withLease(res.locals.account, leaseToken, async (lease) => {
       if (!rangeHeader) {
         throw new DesktopError(416, "Range header is required for virtual disk image access.");
       }
@@ -118,16 +118,32 @@ export function desktopRoutes(
       const syncId = String(req.params.syncId ?? "");
       if (!syncIdRe.test(syncId)) throw new DesktopError(400, "Invalid sync transaction.");
       if (!Buffer.isBuffer(req.body)) throw new DesktopError(400, "Invalid virtual disk data.");
-      const rawOffset = typeof req.query.offset === "string" && /^\d{1,10}$/.test(req.query.offset)
-        ? Number(req.query.offset)
-        : -1;
-      const rawLength = typeof req.query.length === "string" && /^\d{1,10}$/.test(req.query.length)
-        ? Number(req.query.length)
-        : -1;
-      if (rawLength !== req.body.length) throw new DesktopError(400, "Invalid virtual disk data.");
-      await disks.stageSyncChunk(res.locals.account, token(req), syncId, rawOffset, req.body);
+      const rawOffset =
+        typeof req.query.offset === "string" && /^\d{1,10}$/.test(req.query.offset)
+          ? Number(req.query.offset)
+          : -1;
+      const rawLength =
+        typeof req.query.length === "string" && /^\d{1,10}$/.test(req.query.length)
+          ? Number(req.query.length)
+          : -1;
+      const zero = req.query.zero === "1";
+      if (
+        zero
+          ? rawLength < 512 || rawLength > maxTransfer || req.body.length !== 1 || req.body[0] !== 0
+          : rawLength !== req.body.length
+      ) {
+        throw new DesktopError(400, "Invalid virtual disk data.");
+      }
+      await disks.stageSyncChunk(
+        res.locals.account,
+        token(req),
+        syncId,
+        rawOffset,
+        req.body,
+        zero ? rawLength : undefined,
+      );
       res.sendStatus(204);
-    }
+    },
   );
 
   router.post("/sync/:syncId/commit", async (req, res) => {

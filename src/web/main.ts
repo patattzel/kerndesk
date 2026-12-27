@@ -644,14 +644,15 @@ async function init() {
   if (vm?.ok && vm.data.available) {
     document.getElementById("switch-omarchy")!.hidden = false;
     const key = "kerndesk.desktop." + session.storageId;
-    const choice = new URLSearchParams(location.search).get("desktop") || localStorage.getItem(key);
+    let choice = new URLSearchParams(location.search).get("desktop");
+    try { choice ||= localStorage.getItem(key); } catch { /* Offer an explicit choice. */ }
     if (choice === "omarchy") return location.replace("/omarchy.html");
     if (choice !== "studio") {
       const dialog = document.getElementById("choose-desktop") as HTMLDialogElement;
       dialog.showModal();
       await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
     }
-    localStorage.setItem(key, "studio");
+    try { localStorage.setItem(key, "studio"); } catch { /* Storage is optional for Studio. */ }
   }
   el.topbar.hidden = false;
   el.userName.textContent = session.name;
