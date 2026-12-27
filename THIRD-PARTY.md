@@ -12,3 +12,12 @@ KernDesk builds on and packages open-source software from the following projects
   <https://github.com/opencharly/layer-omarchy-base>
 - **Arch Linux & Wayland desktop stack** (`hyprland`, `quickshell`, `labwc`, `waybar`, `swaybg`, `fuzzel`, `foot`, `mako`, `chromium`, `neovim`, `btop`, `nodejs`) — respective upstream open-source licenses.
 - **Node.js runtime packages** (`express`, `jose`, `openid-client`) — MIT License.
+
+### Optional app launchers
+
+The image includes these Omarchy packages and their original icons. The package licence files are in `/usr/share/licenses/<package>/`.
+
+- [Hype](https://github.com/omacom/hype) (`hype`) — MIT
+- [OmaCharts](https://github.com/jorgemanrubia/omacharts) (`omacharts`) — MIT
+- [OmaFeed](https://github.com/pch/omafeed) (`omafeed`) — MIT
+- [OmaDesign](https://github.com/michaelmonetized/omadesign) (`omadesign-bin`) — MIT and CDDL-1.0. Additional notices and LibRaw sources ship in `/usr/share/omadesign/licenses/`.

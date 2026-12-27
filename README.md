@@ -28,6 +28,8 @@ KernDesk runs a private Arch Linux desktop for each Cloudron user. Omarchy apps 
 
 Use the **Omarchy** menu or right-click an empty area in Studio to open Folio (files), Omawrite (Markdown), Omaview (media), Omacalc (calculator) or Omacut (trim a video). Foot, Chromium, Neovim, btop and lazygit are available too.
 
+Open **Apps** in the KernDesk toolbar to add **Hype** (slides), **OmaCharts** (charts), **OmaFeed** (RSS) or **OmaDesign** (graphics). Choose **Open** to launch one or **Remove** to hide its shortcut. The [catalog](https://patattzel.github.io/kerndesk/guide/apps#app-catalog) manages per-user shortcuts for software included in the image. Removing a shortcut keeps your files, settings and running windows.
+
 On first login after this update, KernDesk moves unmodified stock web links, agent shortcuts and duplicate launchers to `~/.local/share/kerndesk/stock-launchers/`. To restore an entry, copy its `.desktop` file back to `~/.local/share/applications/`. This runs once per user. Edited and custom launchers stay in place.
 
 ## Install on Cloudron (Cloudron 10+ Community App)

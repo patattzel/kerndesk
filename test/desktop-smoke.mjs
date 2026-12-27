@@ -45,11 +45,6 @@ try {
   });
   assert.equal(nvim.code, 0, "the stock Neovim theme must resolve inside the desktop");
   console.log("Checked unprivileged btop and Neovim theme link");
-  for (const id of ["hype", "omacharts", "omafeed", "omadesign"]) {
-    const check = await post("exec", {argv: ["bash", "-c",
-      `/usr/local/bin/kerndesk-catalog-app ${id} >"$TMPDIR/launch.log" 2>&1 & pid=$!; sleep 6; wlrctl toplevel list; kill $pid; head -c 1000 "$TMPDIR/launch.log"`]});
-    console.log(id,check.stdout,check.stderr);
-  }
   const terminal = async () => (await post("exec", { argv: ["pgrep", "-x", "foot"] })).stdout.trim();
   assert.equal(await terminal(), "");
   await post("actions", {
@@ -84,8 +79,59 @@ try {
   });
   await Promise.all([dialog, page.locator("#stop-btn").click()]);
   assert.ok(await previous.evaluate(el => el.isConnected), "cancelling stop must preserve the stream");
-  await page.setViewportSize({ width: 375, height: 720 });
-  assert.ok(await page.locator("#topbar").evaluate(bar => bar.scrollWidth <= bar.clientWidth));
+  // Exercise the browser catalog against the signed-in desktop, including
+  // real Wayland windows. This container and its home are disposable.
+  const apps = page.getByRole("button", { name: "Apps", exact: true });
+  const catalog = page.getByRole("dialog", { name: "App catalog" });
+  const button = name => catalog.getByRole("button", { name, exact: true });
+  const names = ["Hype", "OmaCharts", "OmaFeed", "OmaDesign"];
+  page.on("response", async res => {
+    if (res.url().endsWith("/api/desktop/apps") && !res.ok()) console.error(await res.text());
+  });
+  const link = id => post("exec", { argv: ["test", "-r", ".local/share/applications/kerndesk-" + id + ".desktop"] });
+  await apps.click();
+  for (const name of names) {
+    const id = name.toLowerCase();
+    assert.notEqual((await link(id)).code, 0);
+    await button("Add " + name).click({ timeout: 7000 });
+    await button("Open " + name).waitFor({ timeout: 7000 });
+    assert.equal((await link(id)).code, 0);
+  }
+  assert.ok(await catalog.locator("img").evaluateAll(images =>
+    images.length === 4 && images.every(img => img.complete && img.naturalWidth > 0)));
+  await page.keyboard.press("Escape");
+  await catalog.waitFor({ state: "hidden" });
+  assert.ok(await previous.evaluate(el => el.isConnected), "adding apps must preserve the stream");
+  await page.reload();
+  for (const name of names) {
+    const id = name.toLowerCase();
+    await apps.click();
+    await button("Open " + name).click({ timeout: 7000 });
+    await catalog.waitFor({ state: "hidden", timeout: 10000 });
+    let windows = "";
+    for (let i = 0; i < 30; i++) {
+      await delay(500);
+      windows = (await post("exec", { argv: ["wlrctl", "toplevel", "list"] })).stdout;
+      if (windows.toLowerCase().includes(id)) break;
+    }
+    assert.ok(windows.toLowerCase().includes(id), name + " window missing. Found " + windows);
+    console.log("Verified catalog window", name);
+    await apps.click();
+    await button("Remove " + name).click();
+    await button("Add " + name).waitFor({ timeout: 7000 });
+    assert.notEqual((await link(id)).code, 0);
+    assert.ok((await post("exec", { argv: ["wlrctl", "toplevel", "list"] })).stdout.toLowerCase().includes(id));
+    await page.keyboard.press("Escape");
+    await post("exec", { argv: ["pkill", "-x", id] });
+  }
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 720 });
+    assert.ok(await page.locator("#topbar").evaluate(bar => bar.scrollWidth <= bar.clientWidth));
+    await apps.click();
+    await button("Add OmaDesign").waitFor();
+    assert.ok(await catalog.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await button("Close app catalog").click();
+  }
 } finally {
   await browser.close();
 }

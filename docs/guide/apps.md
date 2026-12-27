@@ -4,6 +4,27 @@ In Studio, right-click the wallpaper for the desktop menu. To search by name, op
 
 ![Studio menu for launching native applications](/apps.jpg)
 
+## App catalog
+
+Open **Apps** in the KernDesk toolbar while your desktop is running. If you hid the toolbar, click the **KernDesk** tab at the top of the screen.
+
+![Hype and OmaCharts added, with OmaFeed and OmaDesign available in the app catalog](/catalog.png)
+
+1. Choose **Add** next to an app. Its shortcut appears only in your launcher.
+2. Click **Open** to use it now. Next time, press **Ctrl+Alt+Space** in Studio and search for the app. Reopen the launcher if it was already on screen.
+3. To hide the shortcut again, choose **Apps → Remove**. Documents, settings and open windows stay in place. Use **Add** to bring it back.
+
+| App | Try it |
+| --- | --- |
+| [Hype](https://github.com/omacom/hype) | Create a presentation from Markdown and preview your slides. |
+| [OmaCharts](https://github.com/jorgemanrubia/omacharts) | Pick a market symbol and change the chart interval. |
+| [OmaFeed](https://github.com/pch/omafeed) | Add an RSS feed you trust and browse its headlines. |
+| [OmaDesign](https://github.com/michaelmonetized/omadesign) | Start a small canvas and try drawing. Large canvases can be slow with software rendering. |
+
+These native apps ship in the Cloudron image. The catalog changes shortcuts in your home directory. It needs no downloads, administrator password or restart. Anyone with a desktop account can still run the installed binaries from a terminal. Hiding a shortcut does not restrict access.
+
+**Custom shortcut** means a file already uses that name in `~/.local/share/applications/`. KernDesk leaves it alone. Rename your custom file if you want to use the managed shortcut, then reopen **Apps**.
+
 ## Everyday tools
 
 | Tool | Where to start |
@@ -16,7 +37,7 @@ In Studio, right-click the wallpaper for the desktop menu. To search by name, op
 
 ## Developer tools
 
-Foot is the terminal. Use `nvim` for a text editor, `btop` for process monitoring or `lazygit` inside a Git checkout. Launch Chromium from the dock to view trusted pages.
+Foot is the terminal. Its default prompt shows the current folder, such as `~ ❯` or `Projects ❯`. Type `pwd` for the full path or `whoami` for your Linux username. Use `nvim` for a text editor, `btop` for process monitoring or `lazygit` inside a Git checkout. Launch Chromium from the dock to view trusted pages.
 
 ::: warning Browser isolation
 The bundled Chromium wrapper runs with `--no-sandbox`. Use your locally sandboxed browser for untrusted websites. The remote browser runs with the permissions of your Linux account.
@@ -45,15 +66,14 @@ Yes, a maintainer can add a compatible package to the Cloudron image. The Omarch
 
 | What you need | How to add it |
 | --- | --- |
-| An app already in the image | Open the launcher and search by its display name. Check **Media Viewer** for Omaview or **Write** for Omawrite. |
+| A catalog app | Choose **Apps → Add** in the KernDesk toolbar. |
+| A standard app | Open the launcher and search by its display name. Check **Media Viewer** for Omaview or **Write** for Omawrite. |
 | A favourite website | Bookmark its URL in a browser. A web shortcut opens a site and does not install a Linux package. |
 | Another native Omarchy app | Ask the maintainer to include its package in the next image. All desktop accounts get the app after the Cloudron update. |
-
-For example, [Hype](https://github.com/omacom/hype) is a candidate for editing Markdown presentations. It is not bundled in 0.3.3. Availability in the Omarchy package repository alone does not establish compatibility with this container.
 
 ### For image maintainers
 
 1. Verify the package source, licence and dependencies for x86_64. Check whether it needs a GPU, host devices, elevated privileges or a system service.
-2. Include the package in the installation step of the [Dockerfile](https://github.com/patattzel/kerndesk/blob/main/Dockerfile). Check the executable and its desktop entry in the image.
+2. Include the package in the installation step of the [Dockerfile](https://github.com/patattzel/kerndesk/blob/main/Dockerfile). For catalog apps, update `scripts/catalog.sha256`, the wrapper allowlist, the desktop entry and `src/server/catalog-data.ts`. Keep the original licence files.
 3. Start the app as a normal user in the read-only test container. Try a real task, check that files under Home survive a restart and confirm the launcher still works.
 4. Publish the tested image through the release workflow and update through Cloudron. Keep the existing user permissions and container restrictions.

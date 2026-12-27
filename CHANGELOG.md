@@ -2,6 +2,13 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.3.4] - 2026-12-27
+
+- Open **Apps** in the toolbar to add Hype, OmaCharts, OmaFeed and OmaDesign to your personal launcher. Open an app immediately or remove its shortcut without losing files or closing windows.
+- Bundle the four checksum-pinned packages in the image. Keep the default launcher compact and preserve custom entries.
+- Show only the current folder in the default terminal prompt. Size new Foot windows for btop and keep customised terminal settings.
+- Test the catalog in Chrome and Wayland, including launcher persistence, profile isolation and browser-session permissions.
+
 ## [0.3.3] - 2026-12-27
 
 - Run btop as the ordinary desktop user. Remove the Arch package's extra file capabilities during the image build so the kernel allows it to start on Cloudron.

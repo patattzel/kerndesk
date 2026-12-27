@@ -20,6 +20,7 @@
         </div>
 
         <div class="topbar-right">
+          <button id="apps-btn" class="btn btn-ghost" type="button" aria-haspopup="dialog" aria-controls="catalog" disabled>Apps</button>
           <button id="fullscreen-btn" class="btn btn-ghost" type="button" title="Fullscreen &amp; Keyboard Lock">Fullscreen</button>
           <button id="session-btn" class="btn btn-ghost" type="button" popovertarget="session-menu">Session ▾</button>
           <button id="hide-bar-btn" class="btn btn-ghost btn-icon" type="button" aria-label="Hide toolbar" title="Hide toolbar">▲</button>
@@ -52,6 +53,19 @@
           </form>
         </div>
       </header>
+
+      <dialog id="catalog" aria-labelledby="catalog-title" aria-describedby="catalog-help">
+        <form method="dialog">
+          <button class="btn btn-ghost" aria-label="Close app catalog">×</button>
+          <h2 id="catalog-title">App catalog</h2>
+          <p id="catalog-help">Choose what appears in your Omarchy launcher.</p>
+        </form>
+        <div id="catalog-list"></div>
+        <footer>
+          <span role="status" id="catalog-status"></span>
+          <button class="btn btn-ghost" id="catalog-retry" hidden>Refresh</button>
+        </footer>
+      </dialog>
 
       <!-- Tiny reveal tab when topbar is hidden -->
       <button id="show-bar-btn" class="show-bar-tab" type="button" hidden title="Show KernDesk bar">

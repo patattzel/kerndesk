@@ -27,7 +27,7 @@ features:
   - icon:
       src: /icons/layers.svg
     title: Native Omarchy apps
-    details: Browse files in Folio, edit Markdown in Omawrite, view media, trim a video or run a quick calculation.
+    details: Add Hype, OmaCharts, OmaFeed and OmaDesign to your launcher, or use the built-in tools for files, notes and media.
     link: /guide/apps
     linkText: Find your tools
   - icon:

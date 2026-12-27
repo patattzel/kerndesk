@@ -1,3 +1,4 @@
+import { wireCatalog } from "./catalog.js";
 import "./styles.css";
 
 type CompositorChoice = "auto" | "labwc" | "hyprland";
@@ -51,6 +52,8 @@ interface ApiTokenSummary {
 }
 
 const el = {
+  apps: document.getElementById("apps-btn") as HTMLButtonElement,
+  catalog: document.getElementById("catalog") as HTMLDialogElement,
   menu: document.getElementById("session-menu") as HTMLElement,
   menuButton: document.getElementById("session-btn") as HTMLButtonElement,
   fallback: document.getElementById("fallback-note") as HTMLElement,
@@ -148,6 +151,8 @@ function setControlsBusy(isBusy: boolean) {
   if (isBusy && !busy) pollGeneration++;
   busy = isBusy;
   el.launchBtn.disabled = isBusy;
+  el.apps.disabled = isBusy || currentStatus.state !== "running";
+  if (el.apps.disabled && el.catalog.open) el.catalog.close();
   el.restartBtn.disabled = isBusy || currentStatus.state !== "running";
   el.stopBtn.disabled = isBusy || currentStatus.state === "stopped";
   el.compositorSelect.disabled = isBusy || currentStatus.state !== "running";
@@ -158,7 +163,7 @@ function mountDesktopFrame() {
   setPanels("desktop");
   if (el.desktopFrame.getAttribute("src") === "/desktop/") return;
   el.desktopFrame.src = "/desktop/";
-  if (el.apiModal.hidden) el.desktopFrame.focus();
+  if (el.apiModal.hidden && !el.catalog.open) el.desktopFrame.focus();
 }
 
 function unmountDesktopFrame() {
@@ -499,6 +504,7 @@ function closeApiModal() {
 }
 
 function wireEvents() {
+  wireCatalog(el.apps, el.catalog, el.desktopFrame);
   el.launchBtn.addEventListener("click", () => {
     void changeDesktop("start",
       el.launchCompositor.value as CompositorChoice,

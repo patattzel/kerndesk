@@ -215,7 +215,17 @@ pacman -Sy --noconfirm --needed vulkan-swrast
 pacman -U --noconfirm --needed ./*.pkg.tar.zst
 mkdir -p /usr/share/kerndesk/catalog
 for entry in hype com.jorgemanrubia.Omacharts io.github.pch.Omafeed omadesign; do
-  mv "/usr/share/applications/$entry.desktop" /usr/share/kerndesk/catalog/
+  case "$entry" in
+    hype) name=Hype ;;
+    com.jorgemanrubia.Omacharts) name=OmaCharts ;;
+    io.github.pch.Omafeed) name=OmaFeed ;;
+    omadesign) name=OmaDesign ;;
+  esac
+  id=${name,,}
+  test -x "/usr/bin/$id"
+  rm "/usr/share/applications/$entry.desktop"
+  printf '[Desktop Entry]\nType=Application\nName=%s\nIcon=%s\nExec=/usr/local/bin/kerndesk-catalog-app %s\n' "$name" "$entry" "$id" > "/usr/share/kerndesk/catalog/$id.desktop"
+  cp "/usr/share/icons/hicolor/scalable/apps/$entry.svg" "/usr/share/kerndesk/catalog/$id.svg"
 done
 rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* ./*.pkg.tar.zst catalog.sha256
 EOF
@@ -225,6 +235,7 @@ WORKDIR /app/code
 COPY --from=builder /app/code/package.json ./
 COPY --from=builder /app/code/node_modules ./node_modules
 COPY --from=builder /app/code/dist ./dist
+RUN mkdir -p dist/web/catalog && cp /usr/share/kerndesk/catalog/*.svg dist/web/catalog/
 COPY logo.png /usr/share/selkies/web/icon.png
 COPY logo.png /usr/share/selkies/web/favicon.ico
 COPY scripts/cloudron-start.sh /app/code/scripts/cloudron-start.sh

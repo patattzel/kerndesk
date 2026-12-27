@@ -366,6 +366,19 @@ fi`,
     assert.equal(fullMintRes.status, 201);
     const fullToken = ((await fullMintRes.json()) as { token: string }).token;
 
+    const apps = `${baseUrl}/api/desktop/apps`;
+    assert.equal((await fetch(apps)).status, 401);
+    assert.equal((await fetch(apps, { headers: { Authorization: `Bearer ${fullToken}` } })).status, 403);
+    const modify = (headers: Record<string, string>, id = "hype", action = "add") =>
+      fetch(apps, { method: "POST", headers: { "Content-Type": "application/json", ...headers },
+        body: JSON.stringify({ id, action }) });
+    const sessionHeaders = { Cookie: aliceCookie, Origin: authOrigin };
+    assert.equal((await modify({ Authorization: `Bearer ${fullToken}` })).status, 403);
+    assert.equal((await modify({ ...sessionHeaders, Origin: "https://other.example.org" })).status, 403);
+    assert.equal((await modify(sessionHeaders, "../hype")).status, 400);
+    assert.equal((await modify(sessionHeaders, "hype", "exec")).status, 400);
+    assert.equal((await modify(sessionHeaders)).status, 409, "desktop must already be running");
+
     // 2. API tokens can NEVER list, mint, or delete API tokens, and invalid Bearer never falls back to Cookie!
     const tokenMintAttempt = await fetch(`${baseUrl}/api/tokens`, {
       method: "POST",

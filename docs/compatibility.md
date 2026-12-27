@@ -1,6 +1,6 @@
 # KernDesk compatibility
 
-## KernDesk 0.3.3
+## KernDesk 0.3.4
 
 The Cloudron image runs native x86_64 Arch Linux with Omarchy 4.6 packages from the rc channel. It requires Omarchy 4.6.3 or newer and pairs the [Selkies 2.3.2 server and dashboard](https://github.com/selkies-project/selkies/releases/tag/2.3.2). Both archives are pinned by SHA-256 in the Dockerfile.
 
@@ -14,4 +14,4 @@ The Cloudron image runs native x86_64 Arch Linux with Omarchy 4.6 packages from 
 
 ### Verification
 
-The CI and release workflows start a read-only container with writable runtime directories and a disposable home. They check the gateway, Selkies Unix socket, inner Wayland socket, panels, terminal config, file chooser portal and live theme switch. [The browser test](https://github.com/patattzel/kerndesk/blob/main/test/desktop-smoke.mjs) compares the frame size to actual guest screenshots before and after resizing, checks the session dialog and cancellation, and tests the toolbar width at 375 pixels. These are Chrome checks. They do not establish equivalent behaviour in Safari, Firefox or on physical touch devices.
+The CI and release workflows start a read-only container with writable runtime directories and a disposable home. They check the gateway, Selkies Unix socket, inner Wayland socket, panels, terminal config, file chooser portal and live theme switch. [The browser test](https://github.com/patattzel/kerndesk/blob/main/test/desktop-smoke.mjs) compares the frame size to actual guest screenshots before and after resizing, checks the session dialog and cancellation, and checks the toolbar and catalog at 320 and 375 pixels. It adds all four shortcuts, reloads the page, checks each native Wayland window, and verifies that removing its shortcut leaves the window open. These are Chrome checks. They do not establish equivalent behaviour in Safari, Firefox or on physical touch devices.

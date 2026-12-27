@@ -693,3 +693,64 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+#catalog {
+  width: min(536px, 96vw);
+  max-height: 94dvh;
+  color: var(--fg);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 0;
+  box-shadow: 0 22px 90px #0008;
+}
+#catalog::backdrop { background: #0609119c; backdrop-filter: blur(5px); }
+#catalog form { padding: 22px 24px 18px; }
+#catalog form button { float: right; width: 32px; font-size: 18px; }
+#catalog h2 { margin: 0; font-size: 21px; letter-spacing: -.4px; }
+#catalog p, #catalog footer {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 4px 0 0;
+  color: #a4afce;
+}
+#catalog-list { padding: 0 24px; }
+.catalog-app {
+  display: grid;
+  grid-template-columns: 44px 1fr auto;
+  gap: 14px;
+  align-items: center;
+  font-size: 15px;
+  padding: 17px 0;
+  border-top: 1px solid var(--border);
+}
+.catalog-app img { object-fit: contain; }
+.catalog-actions { display: flex; gap: 6px; font-size: 12px; }
+.catalog-actions button { min-height: 34px; min-width: 65px; }
+.catalog-actions [data-action=add] { color: var(--accent-strong); border-color: var(--border); }
+.catalog-actions [data-action=open] { color: var(--bg); background: var(--success); }
+.catalog-actions [data-action=remove]:hover { color: var(--danger); }
+#catalog footer {
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 24px;
+  min-height: 54px;
+  font-size: 12px;
+  gap: 8px;
+}
+#catalog [hidden] { display: none; }
+@media (max-width: 495px) {
+  .catalog-app { grid-template-columns: 44px 1fr; gap: 8px 14px; padding: 12px 0; }
+  .catalog-actions { grid-column: 2; }
+  .catalog-actions button { min-height: 38px; }
+  #catalog-list { padding: 0 16px; }
+  #catalog form, #catalog footer { padding: 14px 16px; }
+}
+.catalog-actions [data-action=open]:hover:not(:disabled) { background: #b5de88; }
+.topbar-right { flex-shrink: 0; }
+@media (max-width: 370px) {
+  .topbar-left img { display: none; }
+  .topbar-right button { padding-inline: 4px; }
+}

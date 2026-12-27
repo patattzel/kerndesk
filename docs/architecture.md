@@ -1,4 +1,4 @@
-# KernDesk Architecture (`v0.3.3`)
+# KernDesk Architecture (`v0.3.4`)
 
 KernDesk runs native x86_64 Arch Linux + Omarchy 4.6 desktops inside a Cloudron `--read-only` container with strict privilege separation and per-user Linux kernel DAC isolation.
 
@@ -54,3 +54,11 @@ Cloudron mounts container root filesystems `--read-only` with writable `/app/dat
 - LinuxServer's single-user `s6-overlay` entrypoint is replaced (`ENTRYPOINT []`) by `/app/code/scripts/cloudron-start.sh`.
 - `/app/data/config.env` is parsed strictly as `KEY=VALUE` by Node.js (never sourced as shell by `root`).
 - All user data lives under `/app/data/users/omaboxNNN` and is backed up and restored natively by Cloudron's `localstorage` addon without custom backup scripts.
+
+## App catalog
+
+The Docker build checks the four Omarchy package archives against `scripts/catalog.sha256`. It moves the launchers out of the shared application search path and creates fixed entries in `/usr/share/kerndesk/catalog/`. Keep these paths stable across upgrades.
+
+The browser lists shortcuts with `GET /api/desktop/apps` and sends an app ID and `add`, `remove` or `open` to the same URL with POST. Both routes require a running desktop and an interactive session. Mutations require a matching origin on Cloudron. API tokens cannot call these routes. Existing command-execution permissions still allow users to run software as their own account.
+
+The spawner runs the catalog helper under the desktop UID. It links the fixed entries into `~/.local/share/applications/` and removes only matching links. An unrelated file at the same path is a conflict. No package manager runs during a user request. The launcher and the browser use the same fixed wrapper to start an app.

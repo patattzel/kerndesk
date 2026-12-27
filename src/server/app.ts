@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+import { isAction, isAppId } from "./catalog-data.js";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { resolve } from "node:path";
@@ -306,6 +308,47 @@ export function createApp(options: AppOptions = {}): CreatedApp {
     if (!ctx) return;
     await mcpPostHandler(req, res, ctx);
   });
+
+  async function handleApps(req: Request, res: Response) {
+    res.set("Cache-Control", "no-store");
+    const ctx = await requireAccess(req, res, "session");
+    if (!ctx) return;
+    let args = ["list"];
+    if (req.method === "POST") {
+      if (!requireSameOrigin(req, res)) return;
+      const { action, id } = req.body ?? {};
+      if (!isAction(action) || !isAppId(id)) {
+        res.status(400).json({ error: "Unknown app or action." });
+        return;
+      }
+      args = [action, id];
+    }
+    const { storageId, name } = ctx.session;
+    try {
+      if (!backend.exec) {
+        res.status(501).json({ error: "The catalog requires a native desktop." });
+        return;
+      }
+      if ((await backend.status(storageId)).state !== "running") {
+        res.status(409).json({ error: "Start your desktop to manage apps." });
+        return;
+      }
+      activity.touch(storageId);
+      const result = await backend.exec(storageId, name, {
+        argv: [process.execPath, fileURLToPath(new URL("./catalog.js", import.meta.url)), ...args],
+        timeoutMs: 8000,
+      });
+      if (result.code !== 0) {
+        res.status(409).json({ error: args[0] === "open" ? "Could not open this app. Refresh and try again." : "Could not access your launcher. Check your profile and refresh." });
+        return;
+      }
+      res.json({ states: JSON.parse(result.stdout) });
+    } catch {
+      res.status(503).json({ error: "App catalog unavailable. Try again." });
+    }
+  }
+  app.get("/api/desktop/apps", handleApps);
+  app.post("/api/desktop/apps", jsonBody, handleApps);
 
   app.get("/api/desktop/themes", async (req, res) => {
     res.set("Cache-Control", "no-store");
