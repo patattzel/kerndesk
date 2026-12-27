@@ -444,6 +444,54 @@
       "creationDate": "Wed, 23 Dec 2026 14:00:37 GMT",
       "ts": "Wed, 23 Dec 2026 14:00:37 GMT",
       "publishState": "published"
+    },
+    "0.3.1": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at up to 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- Refresh Omarchy to 4.6.3 or newer. Require Folio, Omawrite, Omaview, Omacalc and Omacut. Move unused stock web shortcuts and duplicate launchers to a per-user archive.\n- Fit the Wayland desktop to the browser and check its actual resolution at two window sizes in Chrome. Ship matching Selkies 2.3.2 server and web assets.\n- Show the active desktop and explain Hyprland fallback. Keep the stream connected during theme and status updates. Confirm before closing applications.\n- Simplify login, the session menu and dock. Match the toolbar to the selected Omarchy theme. Add Omawrite and Omacalc shortcuts while preserving customised configurations.\n- Default new API tokens to read access for 30 days. Clear the generated secret and copy snippets on dialog close.",
+        "version": "0.3.1",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/a5d6a7ca7fe9406cbeaa2b67e210827191a8e837/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/a5d6a7ca7fe9406cbeaa2b67e210827191a8e837/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://github.com/patattzel/kerndesk#readme",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/a5d6a7ca7fe9406cbeaa2b67e210827191a8e837",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Open **Session** to change themes, manage API access, switch desktops or stop the session. **Auto** starts Studio. Hyprland is experimental. Save your work before switching.\n4. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:21c783bc2df7f9491f9e09f679d97f7ef4d63ad5535f65635337f1d28cd1fee4"
+      },
+      "creationDate": "Sun, 27 Dec 2026 12:31:03 GMT",
+      "ts": "Sun, 27 Dec 2026 12:31:03 GMT",
+      "publishState": "published"
     }
   }
 }
