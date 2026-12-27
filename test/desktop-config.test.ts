@@ -25,7 +25,7 @@ test("v3 desktop migration keeps local edits and deletions, upgrades stock defau
     writeFileSync(custom, "/* custom */");
     // Use a fixture digest so the test does not depend on Git history.
     writeFileSync(current, "abc");
-    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Per-user desktop entries"))
+    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Default Bash prompt"))
       .replace(/update_default waybar\/dock\.jsonc [0-9a-f]{64}/,
         "update_default waybar/dock.jsonc ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
       .replaceAll("/usr/share/kerndesk/skel", "container/skel");
@@ -95,7 +95,7 @@ test("a v4 profile upgrades stock Waybar files for CSS-only theme changes", () =
       assert.equal(JSON.parse(supplied).reload_style_on_change, true);
       writeFileSync(join(folder, name), supplied.replace('  "reload_style_on_change": true,\n', ""));
     }
-    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Per-user desktop entries"))
+    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Default Bash prompt"))
       .replaceAll("/usr/share/kerndesk/skel", "container/skel");
     execFileSync("bash", ["-euc", script], {
       env: { ...process.env, HOME: home, SKEL_VER_FILE: version },
@@ -148,7 +148,7 @@ test("the terminal fits btop on stock profiles and keeps custom sizes", () => {
     mkdirSync(dirname(config), { recursive: true });
     const stock = readFileSync("container/skel/.config/foot/foot.ini", "utf8");
     assert.match(stock, /^initial-window-size-chars=90x25$/m);
-    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Per-user desktop entries"))
+    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Default Bash prompt"))
       .replaceAll("/usr/share/kerndesk/skel", "container/skel");
     const migrate = (input: string) => {
       writeFileSync(config, input);
@@ -160,6 +160,38 @@ test("the terminal fits btop on stock profiles and keeps custom sizes", () => {
     assert.equal(migrate(stock.replace("initial-window-size-chars=90x25\n", "")), stock);
     const edited = stock.replace("90x25", "120x32");
     assert.equal(migrate(edited), edited);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the compact Bash prompt applies once to stock profiles only", () => {
+  const home = mkdtempSync(join(tmpdir(), "kerndesk-prompt-"));
+  try {
+    const skel = join(home, "default");
+    const rc = join(home, ".bashrc");
+    const stock = "PS1='[\\u@\\h \\W]\\$ '\n";
+    writeFileSync(skel, stock);
+    const script = session.slice(session.indexOf("# Default Bash prompt"), session.indexOf("# Per-user desktop entries"))
+      .replace("/etc/skel/.bashrc", skel);
+    const run = () => execFileSync("bash", ["-euc", script], { env: { ...process.env, HOME: home } });
+    run();
+    assert.throws(() => readFileSync(rc), { code: "ENOENT" });
+    symlinkSync(skel, rc);
+    run();
+    assert.equal(readFileSync(skel, "utf8"), stock);
+    unlinkSync(rc);
+    writeFileSync(rc, "PS1='custom'");
+    run();
+    assert.equal(readFileSync(rc, "utf8"), "PS1='custom'");
+    writeFileSync(rc, stock);
+    run();
+    run();
+    const updated = readFileSync(rc, "utf8");
+    assert.equal(updated.split("KernDesk:").length, 2);
+    const prompt = updated.trim().split("\n").at(-1)!;
+    assert.ok(prompt.includes("Terminal") && prompt.includes("\\W"));
+    assert.doesNotMatch(prompt, /\\[uhH]/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

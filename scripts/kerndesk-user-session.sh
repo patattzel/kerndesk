@@ -188,6 +188,17 @@ if [[ "$skel_version" =~ ^[345]$ ]]; then
   printf '6\n' > "${SKEL_VER_FILE}"
 fi
 
+# Default Bash prompt: keep internal account and container names out of
+# both the prompt and the Foot title. Do not modify user shells or symlinks.
+if [ -f "$HOME/.bashrc" ] && [ ! -L "$HOME/.bashrc" ] &&
+  cmp -s "$HOME/.bashrc" /etc/skel/.bashrc; then
+  cat >> "$HOME/.bashrc" <<'PROMPT'
+
+# KernDesk: show the current directory and a green arrow.
+PS1='\[\e]0;Terminal\a\e[1;36m\]\W\[\e[0;32m\] \342\235\257\[\e[0m\] '
+PROMPT
+fi
+
 # Per-user desktop entries take precedence over system NoDisplay entries.
 # Archive only unmodified upstream shortcuts once, leaving custom launchers alone.
 if [ ! -e "${HOME}/.kerndesk-launchers-v1" ]; then
