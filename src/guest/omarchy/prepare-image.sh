@@ -26,6 +26,7 @@ if [ -f /etc/ssl/certs/ca-certificates.crt ]; then
 fi
 
 # Decode the default Tokyo Night wallpaper on the build host and keep its aspect ratio.
+install -d -m755 "$root/usr/local/share/kerndesk"
 dwebp -quiet "$root/usr/share/omarchy/themes/tokyo-night/backgrounds/0-liftoff.webp" \
     -resize 0 800 -o "$root/usr/local/share/kerndesk/wallpaper.png"
 install -dm755 "$root/dev" "$root/proc" "$root/sys" "$root/run" "$root/tmp" "$root/data" "$root/home/user"

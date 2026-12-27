@@ -38,3 +38,4 @@ shared-mime-info-remove-cache.hook
 update-desktop-database.hook
 90-omarchy-boot-splash.hook
 91-omarchy-initcpio-rebuild.hook
+gvfsd.hook
