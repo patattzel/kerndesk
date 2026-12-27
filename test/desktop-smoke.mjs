@@ -7,7 +7,8 @@ const url = new URL(process.argv[2]);
 assert.equal(url.hostname, "127.0.0.1");
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 1360, height: 840 } });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 840 } });
+  const page = await context.newPage();
   page.on("pageerror", e => console.error(e.message));
   page.on("response", r => { if (r.status() >= 400) console.error(r.status(), new URL(r.url()).pathname); });
   url.searchParams.set("desktop", "studio");
@@ -137,7 +138,7 @@ try {
     assert.ok(await catalog.evaluate(el => el.scrollWidth <= el.clientWidth));
     await button("Close app catalog").click();
   }
-  const second = await page.context().newPage();
+  const second = await context.newPage();
   await second.goto(url.href);
   await second.locator("#take-over").waitFor();
   assert.ok(await desktop.isVisible());
