@@ -1,0 +1,76 @@
+import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const session = readFileSync("scripts/kerndesk-user-session.sh", "utf8");
+
+test("Studio follows the viewport and does not force the stream into manual mode", () => {
+  assert.match(session, /^export SELKIES_ENABLE_RESIZE=true$/m);
+  assert.doesNotMatch(session, /^export SELKIES_MANUAL_(WIDTH|HEIGHT|RESOLUTION)=/m);
+  assert.match(session, /^export SELKIES_WAYLAND_SOCKET_INDEX=1$/m);
+});
+
+test("v3 desktop migration keeps local edits and deletions, upgrades stock defaults once", () => {
+  const home = mkdtempSync(join(tmpdir(), "kerndesk-config-"));
+  try {
+    const stock = "waybar/dock.jsonc";
+    const current = join(home, ".config", stock);
+    const custom = join(home, ".config/waybar/dock.css");
+    const version = join(home, ".kerndesk-skel-version");
+    mkdirSync(dirname(current), { recursive: true });
+    writeFileSync(version, "3\n");
+    writeFileSync(custom, "/* custom */");
+    // Use a fixture digest so the test does not depend on Git history.
+    writeFileSync(current, "abc");
+    const script = session.slice(session.indexOf("# Only replace pristine"), session.indexOf("# Per-user desktop entries"))
+      .replace(/update_default waybar\/dock\.jsonc [0-9a-f]{64}/,
+        "update_default waybar/dock.jsonc ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+      .replaceAll("/usr/share/kerndesk/skel", "container/skel");
+    const run = () => execFileSync("bash", ["-euc", script], {
+      env: { ...process.env, HOME: home, SKEL_VER_FILE: version },
+    });
+    run();
+    assert.equal(readFileSync(current, "utf8"), readFileSync("container/skel/.config/" + stock, "utf8"));
+    assert.equal(readFileSync(custom, "utf8"), "/* custom */");
+    assert.equal(readFileSync(version, "utf8").trim(), "4");
+    assert.throws(() => readFileSync(join(home, ".config/labwc/rc.xml")), { code: "ENOENT" });
+    writeFileSync(current, "abc");
+    run();
+    assert.equal(readFileSync(current, "utf8"), "abc");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("launcher cleanup archives only pristine shortcuts and respects restored entries", () => {
+  const home = mkdtempSync(join(tmpdir(), "kerndesk-launch-"));
+  try {
+    const stock = join(home, "stock");
+    const apps = join(home, "applications");
+    for (const path of [stock, apps]) {
+      mkdirSync(path);
+      writeFileSync(join(path, "Amap.desktop"), "stock");
+      writeFileSync(join(path, "Basecamp.desktop"), "stock");
+    }
+    writeFileSync(join(apps, "Basecamp.desktop"), "custom");
+    writeFileSync(join(apps, "Notes.desktop"), "user");
+    const script = session.slice(session.indexOf("# Per-user desktop entries"), session.indexOf("# Apply the user"))
+      .replace("/etc/skel/.local/share/applications", stock);
+    const run = () => execFileSync("bash", ["-euc", script], {
+      env: { ...process.env, HOME: home, XDG_DATA_HOME: home },
+    });
+    run();
+    assert.equal(readFileSync(join(home, "kerndesk/stock-launchers/Amap.desktop"), "utf8"), "stock");
+    assert.throws(() => readFileSync(join(apps, "Amap.desktop")), {code:"ENOENT"});
+    assert.equal(readFileSync(join(apps, "Basecamp.desktop"), "utf8"), "custom");
+    assert.equal(readFileSync(join(apps, "Notes.desktop"), "utf8"), "user");
+    writeFileSync(join(apps, "Amap.desktop"), "stock");
+    run();
+    assert.equal(readFileSync(join(apps, "Amap.desktop"), "utf8"), "stock");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

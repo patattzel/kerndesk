@@ -21,9 +21,9 @@ if [ ! -f "${DATA_DIR}/config.env" ]; then
 # Values set via `cloudron env set` take precedence over defaults below.
 #
 # Compositor preference: auto | labwc | hyprland
-#   auto     = Hyprland when a GPU (/dev/dri/renderD*) is attached, otherwise labwc (pixman 60 FPS)
-#   labwc    = Ultra-fast CPU-friendly Omarchy 4.6 Studio desktop (60 FPS on any VPS)
-#   hyprland = Full Omarchy 4.6 Hyprland tiling + Quickshell (falls back to labwc if unavailable)
+#   auto     = Studio (labwc with pixman)
+#   labwc    = CPU-friendly Omarchy Studio desktop
+#   hyprland = Experimental Hyprland tiling (falls back to labwc if unavailable)
 KERNDESK_COMPOSITOR=auto
 KERNDESK_DEFAULT_THEME=tokyo-night
 KERNDESK_IDLE_TIMEOUT_MINUTES=20

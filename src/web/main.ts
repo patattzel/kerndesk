@@ -51,6 +51,10 @@ interface ApiTokenSummary {
 }
 
 const el = {
+  menu: document.getElementById("session-menu") as HTMLElement,
+  menuButton: document.getElementById("session-btn") as HTMLButtonElement,
+  fallback: document.getElementById("fallback-note") as HTMLElement,
+  notice: document.getElementById("notice") as HTMLElement,
   topbar: document.getElementById("topbar") as HTMLElement,
   showBarBtn: document.getElementById("show-bar-btn") as HTMLButtonElement,
   hideBarBtn: document.getElementById("hide-bar-btn") as HTMLButtonElement,
@@ -94,7 +98,25 @@ const el = {
 };
 
 let currentStatus: DesktopStatus = { state: "stopped" };
-let userStoppedExplicitly = false;
+let themesById = new Map<string, ThemeInfo>();
+let noticeTimer: number | undefined;
+let pollGeneration = 0;
+
+function notify(message: string) {
+  el.menu.hidePopover();
+  el.notice.textContent = message;
+  el.notice.hidden = false;
+  window.clearTimeout(noticeTimer);
+  noticeTimer = window.setTimeout(() => { el.notice.hidden = true; }, 5500);
+}
+
+function matchDesktopTheme(id: string) {
+  const theme = themesById.get(id);
+  for (const [key, color] of [["bg", theme?.background], ["fg", theme?.foreground]] as const) {
+    if (color && /^#[0-9a-f]{6}$/i.test(color)) el.topbar.style.setProperty("--desk-" + key, color);
+    else el.topbar.style.removeProperty("--desk-" + key);
+  }
+}
 let busy = false;
 let pollTimer: number | null = null;
 let lastMintedToken: string | null = null;
@@ -123,27 +145,20 @@ function setPanels(mode: "auth" | "boot" | "launch" | "desktop") {
 }
 
 function setControlsBusy(isBusy: boolean) {
+  if (isBusy && !busy) pollGeneration++;
   busy = isBusy;
   el.launchBtn.disabled = isBusy;
-  el.restartBtn.disabled = isBusy;
+  el.restartBtn.disabled = isBusy || currentStatus.state !== "running";
   el.stopBtn.disabled = isBusy || currentStatus.state === "stopped";
-  el.compositorSelect.disabled = isBusy;
-  el.themeSelect.disabled = isBusy;
+  el.compositorSelect.disabled = isBusy || currentStatus.state !== "running";
+  el.themeSelect.disabled = isBusy || currentStatus.state !== "running";
 }
 
-function mountDesktopFrame(forceReload = false) {
-  const target = "/desktop/";
-  if (forceReload || !el.desktopFrame.src || !el.desktopFrame.src.endsWith(target)) {
-    el.desktopFrame.src = forceReload ? `/desktop/?t=${Date.now()}` : target;
-  }
+function mountDesktopFrame() {
   setPanels("desktop");
-  window.setTimeout(() => {
-    try {
-      el.desktopFrame.focus();
-    } catch {
-      // ignore focus restrictions
-    }
-  }, 150);
+  if (el.desktopFrame.getAttribute("src") === "/desktop/") return;
+  el.desktopFrame.src = "/desktop/";
+  if (el.apiModal.hidden) el.desktopFrame.focus();
 }
 
 function unmountDesktopFrame() {
@@ -163,7 +178,11 @@ function renderStatus(status: DesktopStatus) {
     el.compositorSelect.value = status.compositor;
     el.launchCompositor.value = status.compositor;
   }
+  const fallback = status.state === "running" && status.compositor === "hyprland" && status.activeCompositor === "labwc";
+  el.fallback.hidden = !fallback;
+  el.statusPill.title = fallback ? el.fallback.textContent || "" : "";
   if (status.theme) {
+    matchDesktopTheme(status.theme);
     if ([...el.themeSelect.options].some(opt => opt.value === status.theme)) {
       el.themeSelect.value = status.theme;
       el.launchTheme.value = status.theme;
@@ -172,10 +191,10 @@ function renderStatus(status: DesktopStatus) {
 
   switch (status.state) {
     case "running": {
-      const wm = status.activeCompositor === "hyprland" ? "Hyprland" : "Studio · 60 FPS";
-      el.statusLabel.textContent = `Running (${wm})`;
+      el.statusLabel.textContent = status.activeCompositor === "hyprland" ? "Hyprland"
+        : status.activeCompositor === "labwc" ? (fallback ? "Studio · fallback" : "Studio") : "Connecting…";
       el.errorBanner.hidden = true;
-      mountDesktopFrame(false);
+      mountDesktopFrame();
       break;
     }
     case "starting":
@@ -202,6 +221,7 @@ function renderStatus(status: DesktopStatus) {
 }
 
 function populateThemes(themes: ThemeInfo[], selected?: string) {
+  themesById = new Map(themes.map(theme => [theme.id, theme]));
   for (const select of [el.themeSelect, el.launchTheme]) {
     select.innerHTML = "";
     for (const theme of themes) {
@@ -216,94 +236,71 @@ function populateThemes(themes: ThemeInfo[], selected?: string) {
   }
 }
 
-async function startDesktop(compositor?: CompositorChoice, theme?: string) {
-  userStoppedExplicitly = false;
-  setControlsBusy(true);
-  el.statusPill.dataset.state = "starting";
-  el.statusLabel.textContent = "Starting…";
-  el.bootMessage.textContent = "Starting your isolated Omarchy 4.6 desktop…";
-  setPanels("boot");
+function signedOut() {
+  if (pollTimer !== null) window.clearInterval(pollTimer);
+  pollTimer = null;
+  el.menu.hidePopover();
+  closeApiModal();
+  el.topbar.hidden = true;
+  el.showBarBtn.hidden = true;
+  unmountDesktopFrame();
+  setPanels("auth");
+}
 
-  try {
-    const res = await fetchJson<DesktopStatus>("/api/desktop/start", {
-      method: "POST",
-      body: JSON.stringify({
-        compositor: compositor ?? (el.launchCompositor.value as CompositorChoice),
-        theme: theme ?? el.launchTheme.value,
-      }),
-    });
-    if (res.status === 401) {
-      el.topbar.hidden = true;
-      setPanels("auth");
+async function changeDesktop(action: "start" | "stop" | "restart", compositor?: CompositorChoice, theme?: string) {
+  if (busy) return;
+  if (action !== "start" && currentStatus.state === "running") {
+    const verb = action === "stop" ? "Stop" : "Restart";
+    if (!window.confirm(verb + " this desktop? Open applications will close. Save your work first.")) {
+      renderStatus(currentStatus);
       return;
     }
-    renderStatus(res.data);
-    if (res.data.state === "running") {
-      mountDesktopFrame(true);
-    }
-  } catch (err) {
-    renderStatus({
-      state: "error",
-      error: err instanceof Error ? err.message : "Network error while starting desktop.",
-    });
-  } finally {
-    setControlsBusy(false);
   }
-}
-
-async function restartDesktop(compositor?: CompositorChoice, theme?: string) {
-  userStoppedExplicitly = false;
+  el.menu.hidePopover();
+  el.notice.hidden = true;
   setControlsBusy(true);
-  unmountDesktopFrame();
-  el.statusPill.dataset.state = "starting";
-  el.statusLabel.textContent = "Restarting…";
-  el.bootMessage.textContent = "Restarting your Omarchy 4.6 desktop session…";
-  setPanels("boot");
-
-  try {
-    const res = await fetchJson<DesktopStatus>("/api/desktop/restart", {
-      method: "POST",
-      body: JSON.stringify({
-        compositor: compositor ?? (el.compositorSelect.value as CompositorChoice),
-        theme: theme ?? el.themeSelect.value,
-      }),
-    });
-    renderStatus(res.data);
-    if (res.data.state === "running") {
-      mountDesktopFrame(true);
-    }
-  } catch (err) {
-    renderStatus({
-      state: "error",
-      error: err instanceof Error ? err.message : "Failed to restart desktop.",
-    });
-  } finally {
-    setControlsBusy(false);
-  }
-}
-
-async function stopDesktop() {
-  userStoppedExplicitly = true;
-  setControlsBusy(true);
-  try {
+  if (action !== "stop") {
     unmountDesktopFrame();
-    const res = await fetchJson<DesktopStatus>("/api/desktop/stop", { method: "POST" });
+    el.statusPill.dataset.state = "starting";
+    el.statusLabel.textContent = action === "restart" ? "Restarting…" : "Starting…";
+    el.bootMessage.textContent = el.statusLabel.textContent;
+    setPanels("boot");
+  }
+  try {
+    const res = await fetchJson<DesktopStatus>("/api/desktop/" + action, {
+      method: "POST", body: JSON.stringify({ compositor, theme }),
+    });
+    if (res.status === 401) return signedOut();
+    if (!res.ok || !res.data.state) throw new Error(res.data.error || "Desktop request failed.");
     renderStatus(res.data);
+    if (res.data.state === "running" && !res.data.activeCompositor) {
+      window.setTimeout(() => void pollStatus(), 1500);
+    }
+  } catch (err) {
+    const error = err instanceof Error ? err.message : "Desktop request failed.";
+    if (action === "stop") notify(error);
+    else renderStatus({state: "error", error});
   } finally {
     setControlsBusy(false);
   }
 }
 
 async function switchTheme(theme: string) {
-  el.themeSelect.value = theme;
-  el.launchTheme.value = theme;
+  setControlsBusy(true);
   try {
-    await fetchJson<DesktopStatus>("/api/desktop/theme", {
-      method: "POST",
-      body: JSON.stringify({ theme }),
+    const res = await fetchJson<DesktopStatus>("/api/desktop/theme", {
+      method: "POST", body: JSON.stringify({ theme }),
     });
-  } catch {
-    // non-fatal
+    if (res.status === 401) return signedOut();
+    if (!res.ok || !res.data.theme) throw new Error(res.data.error || "Theme change failed.");
+    renderStatus({ ...currentStatus, ...res.data });
+    el.menu.hidePopover();
+    el.desktopFrame.focus();
+  } catch (err) {
+    renderStatus(currentStatus);
+    notify(err instanceof Error ? err.message : "Theme change failed.");
+  } finally {
+    setControlsBusy(false);
   }
 }
 
@@ -321,7 +318,7 @@ async function toggleFullscreen() {
       await document.exitFullscreen();
     }
   } catch {
-    // ignore fullscreen denials on Safari iOS
+    notify("Fullscreen is unavailable. Use ▲ to hide the toolbar.");
   }
 }
 
@@ -357,7 +354,8 @@ async function copyWithFeedback(button: HTMLButtonElement, text: string, default
       button.textContent = defaultLabel;
     }, 1500);
   } catch {
-    // fallback if clipboard blocked
+    el.apiError.textContent = "Clipboard unavailable. Select the text and copy it manually.";
+    el.apiError.hidden = false;
   }
 }
 
@@ -405,13 +403,18 @@ function renderTokenList(list: ApiTokenSummary[]) {
     revokeBtn.className = "btn btn-ghost btn-danger";
     revokeBtn.textContent = "Revoke";
     revokeBtn.addEventListener("click", () => {
-      void revokeApiToken(item.id);
+      if (window.confirm("Revoke access for " + item.name + "?")) void revokeApiToken(item.id).catch(showApiFailure);
     });
 
     row.appendChild(meta);
     row.appendChild(revokeBtn);
     el.tokenList.appendChild(row);
   }
+}
+
+function showApiFailure() {
+  el.apiError.textContent = "Request failed. Check your connection and reopen the token list.";
+  el.apiError.hidden = false;
 }
 
 async function refreshTokens() {
@@ -447,6 +450,7 @@ async function createApiToken(event: SubmitEvent) {
       el.apiError.hidden = false;
       return;
     }
+    if (el.apiModal.hidden) return;
     lastMintedToken = res.data.token;
     el.tokenCreatedValue.textContent = res.data.token;
     el.tokenCreatedBox.hidden = false;
@@ -473,32 +477,44 @@ async function revokeApiToken(tokenId: string) {
 
 function openApiModal() {
   updateIntegrationSnippets();
+  el.menu.hidePopover();
+  el.topbar.inert = true;
+  el.desktopFrame.inert = true;
   el.apiModal.hidden = false;
-  void refreshTokens();
-  window.setTimeout(() => el.tokenNameInput.focus(), 50);
+  void refreshTokens().catch(showApiFailure);
+  el.tokenNameInput.focus();
 }
 
 function closeApiModal() {
+  if (el.apiModal.hidden) return;
   el.apiModal.hidden = true;
+  el.topbar.inert = false;
+  el.desktopFrame.inert = false;
+  lastMintedToken = null;
+  el.tokenCreatedValue.textContent = "";
+  el.tokenCreatedBox.hidden = true;
+  el.tokenForm.reset();
+  updateIntegrationSnippets();
+  el.menuButton.focus();
 }
 
 function wireEvents() {
   el.launchBtn.addEventListener("click", () => {
-    void startDesktop(
+    void changeDesktop("start",
       el.launchCompositor.value as CompositorChoice,
       el.launchTheme.value,
     );
   });
 
   el.restartBtn.addEventListener("click", () => {
-    void restartDesktop(
+    void changeDesktop("restart",
       el.compositorSelect.value as CompositorChoice,
       el.themeSelect.value,
     );
   });
 
   el.stopBtn.addEventListener("click", () => {
-    void stopDesktop();
+    void changeDesktop("stop");
   });
 
   el.themeSelect.addEventListener("change", () => {
@@ -513,7 +529,7 @@ function wireEvents() {
     const next = el.compositorSelect.value as CompositorChoice;
     el.launchCompositor.value = next;
     if (currentStatus.state === "running") {
-      void restartDesktop(next, el.themeSelect.value);
+      void changeDesktop("restart", next, el.themeSelect.value);
     }
   });
 
@@ -538,7 +554,7 @@ function wireEvents() {
   });
 
   el.tokenForm.addEventListener("submit", event => {
-    void createApiToken(event);
+    void createApiToken(event).catch(showApiFailure);
   });
 
   el.copyTokenBtn.addEventListener("click", () => {
@@ -562,6 +578,7 @@ function wireEvents() {
   el.hideBarBtn.addEventListener("click", () => {
     el.topbar.hidden = true;
     el.showBarBtn.hidden = false;
+    if (!el.desktopFrame.hidden) el.desktopFrame.focus();
   });
 
   el.showBarBtn.addEventListener("click", () => {
@@ -577,20 +594,23 @@ function wireEvents() {
 async function pollStatus() {
   if (busy) return;
   try {
+    const generation = ++pollGeneration;
     const res = await fetchJson<DesktopStatus>("/api/desktop/status");
-    if (res.status === 401) {
-      el.topbar.hidden = true;
-      el.showBarBtn.hidden = true;
-      closeApiModal();
-      unmountDesktopFrame();
-      setPanels("auth");
+    if (generation !== pollGeneration || busy) return;
+    if (res.status === 401) return signedOut();
+    if (!res.ok) {
+      if (currentStatus.state === "running") el.statusLabel.textContent = "Reconnecting…";
       return;
     }
-    if (res.ok && res.data.state !== currentStatus.state) {
-      renderStatus(res.data);
+    const next = res.data;
+    if (el.statusLabel.textContent === "Reconnecting…" || next.state !== currentStatus.state || (next.state === "running" && (
+      next.activeCompositor !== currentStatus.activeCompositor || next.compositor !== currentStatus.compositor ||
+      next.theme !== currentStatus.theme || next.startedAt !== currentStatus.startedAt))) {
+      if (next.startedAt !== currentStatus.startedAt) unmountDesktopFrame();
+      renderStatus(next);
     }
   } catch {
-    // transient network hiccup; keep iframe alive
+    if (!busy && currentStatus.state === "running") el.statusLabel.textContent = "Reconnecting…";
   }
 }
 
@@ -630,26 +650,34 @@ async function init() {
     populateThemes([{ id: "tokyo-night", label: "Tokyo Night" }], "tokyo-night");
   }
 
+  if (statusRes.status === 401) return signedOut();
   if (statusRes.ok) {
     renderStatus(statusRes.data);
     // Auto-start cleanly on visit so opening KernDesk lands straight in Omarchy 4.6 like a web app.
-    if (statusRes.data.state === "stopped" && !userStoppedExplicitly) {
-      await startDesktop(
+    if (statusRes.data.state === "stopped") {
+      await changeDesktop("start",
         statusRes.data.compositor ?? runtimeRes.data?.compositorDefault ?? "auto",
         defaultTheme,
       );
     }
   } else {
-    renderStatus({ state: "stopped" });
+    renderStatus({ state: "error", error: statusRes.data.error || "Desktop service unavailable. Please retry." });
   }
 
-  pollTimer = window.setInterval(() => {
-    void pollStatus();
-  }, 15_000);
+  if (el.authPanel.hidden) {
+    pollTimer = window.setInterval(() => void pollStatus(), 5_000);
+  }
 }
 
 window.addEventListener("beforeunload", () => {
   if (pollTimer !== null) window.clearInterval(pollTimer);
 });
 
-void init();
+window.addEventListener("focus", () => {
+  if (pollTimer !== null) void pollStatus();
+});
+
+void init().catch(() => {
+  el.bootMessage.textContent = "Could not connect to KernDesk. Reload to retry.";
+  setPanels("boot");
+});

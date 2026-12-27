@@ -80,7 +80,7 @@ function readPackageVersion(): string {
   } catch {
     // ignore
   }
-  return "0.3.0";
+  return "0.3.1";
 }
 
 function sendBackendError(res: Response, err: unknown, fallbackMessage: string, defaultStatus = 503): void {

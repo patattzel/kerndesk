@@ -39,7 +39,7 @@
       <action name="Execute" command="foot" />
     </keybind>
     <keybind key="C-A-f">
-      <action name="Execute" command="sh -c 'command -v folio >/dev/null &amp;&amp; exec folio || exec foot -e bash'" />
+      <action name="Execute" command="folio" />
     </keybind>
     <keybind key="C-A-b">
       <action name="Execute" command="chromium" />
@@ -56,11 +56,12 @@
       <action name="Execute" command="fuzzel" />
     </keybind>
     <keybind key="W-S-f">
-      <action name="Execute" command="sh -c 'command -v folio >/dev/null &amp;&amp; exec folio || exec foot -e bash'" />
+      <action name="Execute" command="folio" />
     </keybind>
     <keybind key="W-e">
-      <action name="Execute" command="sh -c 'command -v folio >/dev/null &amp;&amp; exec folio || exec foot -e bash'" />
+      <action name="Execute" command="folio" />
     </keybind>
+    <keybind key="W-S-Return"><action name="Execute" command="chromium" /></keybind>
     <keybind key="W-S-b">
       <action name="Execute" command="chromium" />
     </keybind>
@@ -70,6 +71,11 @@
     <keybind key="W-S-t">
       <action name="Execute" command="foot -e btop" />
     </keybind>
+
+    <keybind key="W-S-w"><action name="Execute" command="omawrite" /></keybind>
+    <keybind key="W-S-q"><action name="Execute" command="omacalc" /></keybind>
+    <keybind key="C-A-w"><action name="Execute" command="omawrite" /></keybind>
+    <keybind key="C-A-c"><action name="Execute" command="omacalc" /></keybind>
 
     <!-- Window close / tile / maximize -->
     <keybind key="W-q"><action name="Close" /></keybind>

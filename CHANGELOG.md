@@ -2,6 +2,14 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.3.1] - 2026-12-27
+
+- Refresh Omarchy to 4.6.3 or newer. Require Folio, Omawrite, Omaview, Omacalc and Omacut. Move unused stock web shortcuts and duplicate launchers to a per-user archive.
+- Fit the Wayland desktop to the browser and check its actual resolution at two window sizes in Chrome. Ship matching Selkies 2.3.2 server and web assets.
+- Show the active desktop and explain Hyprland fallback. Keep the stream connected during theme and status updates. Confirm before closing applications.
+- Simplify login, the session menu and dock. Match the toolbar to the selected Omarchy theme. Add Omawrite and Omacalc shortcuts while preserving customised configurations.
+- Default new API tokens to read access for 30 days. Clear the generated secret and copy snippets on dialog close.
+
 ## [0.3.0] - 2026-12-23
 
 - **Scoped Personal API Tokens (`kdk_`) & API/MCP UI Modal:** Adds SHA-256 hashed personal access tokens (`/app/data/tokens.json`, `0600`) with `read < exec < full` scopes, OIDC-gated `/api/tokens` management, and a top-bar **API / MCP** modal for connecting external AI agents (including [Rakazo for Cloudron](https://github.com/patattzel/rakazo-cloudron)).

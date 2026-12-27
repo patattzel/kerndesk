@@ -11,9 +11,8 @@
       <!-- Slim Collapsible Workspace Bar (shown when signed in) -->
       <header id="topbar" class="topbar" hidden>
         <div class="topbar-left">
-          <span class="brand-mark" aria-hidden="true">◉</span>
+          <img src="/logo.png" alt="" width="20" height="20" />
           <span class="brand-title">KernDesk</span>
-          <span id="version-badge" class="pill pill-accent">Omarchy 4.6</span>
           <span id="status-pill" class="pill status-pill" data-state="stopped">
             <span class="status-dot"></span>
             <span id="status-label">Connecting…</span>
@@ -21,42 +20,36 @@
         </div>
 
         <div class="topbar-right">
-          <label class="control-group" title="Switch Omarchy 4.6 theme live">
-            <span class="control-label">Theme</span>
+          <button id="fullscreen-btn" class="btn btn-ghost" type="button" title="Fullscreen &amp; Keyboard Lock">Fullscreen</button>
+          <button id="session-btn" class="btn btn-ghost" type="button" popovertarget="session-menu">Session ▾</button>
+          <button id="hide-bar-btn" class="btn btn-ghost btn-icon" type="button" aria-label="Hide toolbar" title="Hide toolbar">▲</button>
+        </div>
+        <div id="session-menu" popover>
+          <div class="user-area">
+            <strong id="user-name" class="user-name"></strong>
+            <span id="version-badge">Omarchy 4.6</span>
+          </div>
+          <label class="field">
+            Theme
             <select id="theme-select" class="select" aria-label="Omarchy theme"></select>
           </label>
-
-          <label class="control-group" title="Switch Wayland compositor">
-            <span class="control-label">WM</span>
-            <select id="compositor-select" class="select" aria-label="Wayland compositor">
+          <label class="field">
+            Preferred desktop
+            <select id="compositor-select" class="select" aria-label="Preferred desktop">
               <option value="auto">Auto</option>
               <option value="labwc">Studio (labwc)</option>
-              <option value="hyprland">Hyprland</option>
+              <option value="hyprland">Hyprland (experimental)</option>
             </select>
           </label>
-
-          <button id="api-btn" class="btn btn-ghost" type="button" title="Scoped API Tokens, MCP Server &amp; Rakazo Integration">
-            API / MCP
-          </button>
-          <button id="fullscreen-btn" class="btn btn-ghost" type="button" title="Fullscreen &amp; Keyboard Lock">
-            Fullscreen
-          </button>
-          <button id="restart-btn" class="btn btn-ghost" type="button" title="Restart desktop session">
-            Restart
-          </button>
-          <button id="stop-btn" class="btn btn-ghost btn-danger" type="button" title="Stop session to free RAM">
-            Stop
-          </button>
-          <button id="hide-bar-btn" class="btn btn-ghost btn-icon" type="button" title="Hide top bar (edge-to-edge)">
-            ▲
-          </button>
-
-          <div id="user-area" class="user-area">
-            <span id="user-name" class="user-name"></span>
-            <form id="logout-form" method="post" action="/auth/logout" hidden>
-              <button class="btn btn-ghost" type="submit">Sign out</button>
-            </form>
+          <small id="fallback-note" hidden>Hyprland could not start. Studio is running instead.</small>
+          <button id="api-btn" class="btn btn-ghost" type="button">API / MCP</button>
+          <div class="session-actions">
+            <button id="restart-btn" class="btn btn-ghost" type="button">Restart</button>
+            <button id="stop-btn" class="btn btn-ghost btn-danger" type="button">Stop</button>
           </div>
+          <form id="logout-form" method="post" action="/auth/logout" hidden>
+            <button class="btn btn-ghost" type="submit">Sign out</button>
+          </form>
         </div>
       </header>
 
@@ -71,7 +64,7 @@
           id="desktop-frame"
           class="desktop-frame"
           aria-label="Omarchy 4.6 Native Desktop"
-          allow="clipboard-read; clipboard-write; autoplay; fullscreen; pointer-lock"
+          allow="clipboard-read; clipboard-write; autoplay; fullscreen"
           allowfullscreen
           hidden
         ></iframe>
@@ -83,32 +76,10 @@
               <div class="logo-orb" aria-hidden="true">◉</div>
               <div>
                 <h1 class="card-title">KernDesk <span class="muted">· Omarchy 4.6</span></h1>
-                <p id="overlay-subtitle" class="card-subtitle">
-                  Native x86_64 Arch Linux &amp; Omarchy desktop streamed at 60 FPS via Selkies WebCodecs.
-                </p>
+                <p class="card-subtitle">Your private Arch Linux desktop</p>
               </div>
             </div>
-
-            <!-- Sign-in Panel -->
             <div id="auth-panel" class="panel" hidden>
-              <div class="feature-grid">
-                <div class="feature">
-                  <strong>60 FPS Native Speed</strong>
-                  <span>Real x86_64 Arch + Omarchy 4.6 with hardware WebCodecs &amp; zero-lag browser cursor.</span>
-                </div>
-                <div class="feature">
-                  <strong>Per-User Isolation</strong>
-                  <span>Dedicated Linux UID, private Wayland compositor, and private home directory per Cloudron user.</span>
-                </div>
-                <div class="feature">
-                  <strong>Native Cloudron Backups</strong>
-                  <span>All your files, dotfiles, and themes live in Cloudron storage and back up automatically.</span>
-                </div>
-                <div class="feature">
-                  <strong>Safari, Chrome &amp; iPad Ready</strong>
-                  <span>Streams over HTTPS WebSockets with two-way clipboard, Opus audio, and file transfer.</span>
-                </div>
-              </div>
               <div class="actions">
                 <a class="btn btn-primary btn-lg" href="/auth/login">Sign in with Cloudron</a>
               </div>
@@ -120,9 +91,6 @@
                 <span class="spinner" aria-hidden="true"></span>
                 <span id="boot-message">Starting your isolated Omarchy 4.6 desktop…</span>
               </div>
-              <p class="hint">
-                First launch seeds your private Omarchy 4.6 home directory and typically takes 2–4 seconds.
-              </p>
             </div>
 
             <!-- Stopped / Launch Panel -->
@@ -134,8 +102,8 @@
                   <span>Compositor</span>
                   <select id="launch-compositor" class="select select-lg">
                     <option value="auto">Auto (Best for this server)</option>
-                    <option value="labwc">Omarchy 4.6 Studio (labwc · 60 FPS CPU-friendly)</option>
-                    <option value="hyprland">Omarchy 4.6 Tiling (Hyprland + Quickshell)</option>
+                    <option value="labwc">Studio (labwc)</option>
+                    <option value="hyprland">Hyprland (experimental)</option>
                   </select>
                 </label>
 
@@ -147,17 +115,18 @@
 
               <div class="actions">
                 <button id="launch-btn" class="btn btn-primary btn-lg" type="button">
-                  Launch Omarchy 4.6 Desktop
+                  Start desktop
                 </button>
               </div>
 
               <p class="hint">
-                Launch apps anytime from the floating bottom dock, the <strong>◉ Omarchy</strong> menu, or by right-clicking the desktop.
+                In Studio, press Ctrl + Alt + Space to open the launcher.
               </p>
             </div>
           </div>
         </section>
 
+        <div id="notice" role="status" hidden></div>
         <!-- Scoped API Tokens, MCP & Rakazo Integration Modal -->
         <section id="api-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="api-modal-title" hidden>
           <div class="modal-card">
@@ -165,7 +134,7 @@
               <div>
                 <h2 id="api-modal-title" class="modal-title">API Tokens &amp; MCP Server</h2>
                 <p class="modal-subtitle">
-                  Connect AI agents or <strong>rakazo-cloudron</strong> to your isolated Omarchy 4.6 Wayland desktop.
+                  Give an agent only the access it needs. Copy new tokens before closing this window.
                 </p>
               </div>
               <button id="api-close-btn" class="btn btn-ghost btn-icon" type="button" aria-label="Close modal">✕</button>
@@ -191,7 +160,7 @@
                 <select id="token-scope-select" class="select select-lg">
                   <option value="full">full (Desktop + Exec + Files)</option>
                   <option value="exec">exec (Start/Stop + GUI + Shell + Write)</option>
-                  <option value="read">read (Status + Screenshots + Read Files)</option>
+                  <option value="read" selected>read (Status + Screenshots + Read Files)</option>
                 </select>
               </label>
 
@@ -199,7 +168,7 @@
                 <span>Expires</span>
                 <select id="token-ttl-select" class="select select-lg">
                   <option value="0">Never</option>
-                  <option value="30">30 days</option>
+                  <option value="30" selected>30 days</option>
                   <option value="90">90 days</option>
                   <option value="365">365 days</option>
                 </select>

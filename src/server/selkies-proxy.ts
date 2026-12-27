@@ -136,10 +136,9 @@ export function proxyHttpToSocket(req: Request, res: Response, socketPath: strin
 }
 
 function writeHttpError(socket: Duplex, statusCode: number, reason: string): void {
-  socket.write(
-    `HTTP/1.1 ${statusCode} ${reason}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${reason.length}\r\n\r\n${reason}`,
+  socket.end(
+    `HTTP/1.1 ${statusCode} ${http.STATUS_CODES[statusCode] ?? "Error"}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(reason)}\r\n\r\n${reason}`,
   );
-  socket.destroy();
 }
 
 export function encodePtyInputFrame(payload: Buffer): Buffer {
@@ -238,7 +237,7 @@ export function createDesktopUpgradeHandler(options: {
         ptySocketPath = opened.ptySocketPath;
       } catch (err) {
         const status = err instanceof SpawnerError ? err.code : 503;
-        writeHttpError(socket, status, err instanceof Error ? err.message : "PTY Unavailable");
+        writeHttpError(socket, status, "PTY unavailable");
         return;
       }
 

@@ -2,7 +2,7 @@
 
 * {
   font-family: "JetBrainsMono Nerd Font", "Noto Sans", sans-serif;
-  font-size: 21px;
+  font-size: 18px;
   border: none;
   min-height: 0;
 }
@@ -14,20 +14,17 @@ window#waybar {
 .modules-center {
   background: alpha(@bg, 0.92);
   border: 1px solid alpha(@accent, 0.38);
-  border-radius: 18px;
-  padding: 5px 12px;
+  border-radius: 14px;
+  padding: 4px 8px;
 }
 
-#custom-dock-apps,
 #custom-dock-terminal,
 #custom-dock-files,
 #custom-dock-browser,
-#custom-dock-editor,
-#custom-dock-media,
-#custom-dock-monitor {
-  min-width: 42px;
-  min-height: 40px;
-  padding: 0 9px;
+#custom-dock-editor {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 6px;
   margin: 0 2px;
   border-radius: 11px;
   color: @fg;
@@ -35,25 +32,12 @@ window#waybar {
   transition: background 120ms ease, color 120ms ease;
 }
 
-#custom-dock-apps {
-  color: @accent;
-}
-
-#custom-dock-apps:hover,
 #custom-dock-terminal:hover,
 #custom-dock-files:hover,
 #custom-dock-browser:hover,
-#custom-dock-editor:hover,
-#custom-dock-media:hover,
-#custom-dock-monitor:hover {
+#custom-dock-editor:hover {
   background: alpha(@accent, 0.24);
   color: @accent;
-}
-
-#custom-dock-sep {
-  color: alpha(@fg, 0.22);
-  font-size: 18px;
-  padding: 0 5px;
 }
 
 #taskbar {
@@ -61,8 +45,8 @@ window#waybar {
 }
 
 #taskbar button {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 32px;
+  min-height: 32px;
   padding: 0 7px;
   margin: 0 2px;
   border-radius: 11px;

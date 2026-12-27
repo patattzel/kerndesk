@@ -109,7 +109,7 @@ if [ "${NO_RELOAD}" = "--no-reload" ]; then
 fi
 
 # If Omarchy's official theme switcher is installed and Hyprland is active, run it too.
-if command -v omarchy-theme-set >/dev/null 2>&1 && [ -d "${THEME_DIR}" ]; then
+if [ "${XDG_CURRENT_DESKTOP:-}" = Hyprland ] && command -v omarchy-theme-set >/dev/null 2>&1 && [ -d "${THEME_DIR}" ]; then
   omarchy-theme-set "${THEME}" >/dev/null 2>&1 || true
 fi
 

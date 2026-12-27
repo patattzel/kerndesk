@@ -1144,12 +1144,11 @@ export class SessionSpawnerDaemon {
     const prev = this.pendingOps.get(storageId) ?? Promise.resolve(this.buildStatus(storageId));
     const next = prev.catch(() => this.buildStatus(storageId)).then(fn);
     this.pendingOps.set(storageId, next);
-    next.finally(() => {
+    return next.finally(() => {
       if (this.pendingOps.get(storageId) === next) {
         this.pendingOps.delete(storageId);
       }
     });
-    return next;
   }
 
   async startSession(
@@ -1341,13 +1340,8 @@ export class SessionSpawnerDaemon {
   async applyTheme(storageId: string, theme: string): Promise<SessionStatus> {
     return this.runSerialized(storageId, async () => {
       const record = this.registry.users[storageId];
-      if (record) {
-        record.theme = theme;
-        this.saveRegistry();
-      }
       const active = this.sessions.get(storageId);
       if (active) {
-        active.theme = theme;
         if (active.state === "running" && existsSync(this.options.applyThemeScript)) {
           const env: NodeJS.ProcessEnv = {
             PATH: "/usr/share/omarchy/bin:/usr/local/bin:/usr/bin:/bin",
@@ -1357,6 +1351,8 @@ export class SessionSpawnerDaemon {
             XDG_CONFIG_HOME: join(active.record.home, ".config"),
             XDG_DATA_HOME: join(active.record.home, ".local/share"),
             WAYLAND_DISPLAY: resolveAppWaylandDisplay(active.runtimeDir),
+            XDG_CURRENT_DESKTOP: this.buildStatus(storageId).activeCompositor === "hyprland" ? "Hyprland" : "labwc",
+            DBUS_SESSION_BUS_ADDRESS: "unix:path=" + join(active.runtimeDir, "bus"),
           };
           try {
             if (this.options.useSetpriv) {
@@ -1377,9 +1373,15 @@ export class SessionSpawnerDaemon {
               await execFileAsync(this.options.applyThemeScript, [theme], { env, timeout: 15_000 });
             }
           } catch (err) {
-            console.error(`[spawner] Theme switch to ${theme} reported warning:`, err);
+            console.error(`[spawner] Theme switch to ${theme} failed:`, err);
+            throw new SpawnerError("Unable to apply this desktop theme.", 503);
           }
         }
+        active.theme = theme;
+      }
+      if (record) {
+        record.theme = theme;
+        this.saveRegistry();
       }
       return this.buildStatus(storageId);
     });

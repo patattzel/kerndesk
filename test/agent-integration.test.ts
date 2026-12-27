@@ -206,7 +206,8 @@ test("protocol validators enforce workspace slug rules, PNG dimensions, wtype ch
 });
 
 test("end-to-end Bearer auth, scope isolation, X-Kerndesk-Workspace confinement, NDJSON exec, screenshot, GUI actions, PTY WS, and Streamable HTTP /mcp", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "kerndesk-e2e-"));
+  // macOS TMPDIR can consume most of the AF_UNIX path budget before the PTY UUID.
+  const dir = mkdtempSync(join(process.platform === "darwin" ? "/tmp" : tmpdir(), "kerndesk-e2e-"));
   const spawnerSock = join(dir, "spawner.sock");
   const dataDir = join(dir, "data");
   const binDir = join(dir, "mock-wayland-bin");
@@ -488,7 +489,9 @@ fi`,
 
     // Symlink inside workspace pointing outside workspace is skipped in list and rejected on read
     const alphaRoot = join(dataDir, "users/omabox000/Workspaces/bot-alpha");
-    symlinkSync("/etc/hostname", join(alphaRoot, "escape-link"));
+    const outside = join(dataDir, "outside-fixture");
+    writeFileSync(outside, "fixture");
+    symlinkSync(outside, join(alphaRoot, "escape-link"));
 
     const listAlpha = await fetch(`${baseUrl}/api/desktop/files?mode=list`, {
       headers: {

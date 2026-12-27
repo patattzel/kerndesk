@@ -76,11 +76,15 @@ pacman -Syy --noconfirm
 OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syuu --noconfirm
 EOF
 
-# 2. Install Omarchy 4.6 runtime, Hyprland, Quickshell, Waybar, native Omarchy apps, Chromium & Node 24+
+# Refresh the package index even on a cached base. Require the native applications
+# advertised by the dock and menu instead of substituting a terminal on failure.
+ARG OMARCHY_MIN_VERSION=4.6.3
 RUN set -euo pipefail; \
-    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed \
+    OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -Syyu --noconfirm --needed \
       omarchy \
       omarchy-settings \
+      folio omaview omawrite omacalc omacut \
+      diffutils \
       nodejs \
       waybar \
       swaybg \
@@ -113,7 +117,9 @@ RUN set -euo pipefail; \
       ttf-jetbrains-mono-nerd \
       papirus-icon-theme \
       adwaita-icon-theme; \
-    for pkg in folio omaview omawrite omacalc omarchy-nvim omarchy-hyprland-titlebars; do \
+    test "$(vercmp "$(pacman -Q omarchy | cut -d' ' -f2)" "$OMARCHY_MIN_VERSION")" -ge 0; \
+    for app in folio omaview omawrite omacalc omacut; do command -v "$app" >/dev/null; done; \
+    for pkg in omarchy-nvim omarchy-hyprland-titlebars; do \
       OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed "${pkg}" || echo "Optional package ${pkg} unavailable in ${OMARCHY_CHANNEL}, skipping"; \
     done; \
     node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 24) { console.error("Node >= 24 required, got", process.versions.node); process.exit(1); } console.log("Node OK:", process.versions.node);'; \
@@ -212,16 +218,8 @@ RUN chmod 0755 \
   && ln -sf /usr/local/bin/uwsm-app /usr/local/bin/uwsm \
   && mkdir -p /app/data /run/kerndesk /usr/share/kerndesk /usr/local/share/applications \
   && for app in \
-      "omarchy-agent.desktop" \
-      "Herdr.desktop" \
-      "Game Vibes.desktop" \
-      "Amap.desktop" \
-      "Bilibili.desktop" \
-      "Weibo.desktop" \
-      "Qwen.desktop" \
-      "DeepSeek.desktop" \
-      "HEY.desktop" \
-      "Basecamp.desktop" \
+      "xgps.desktop" "xgpsspeed.desktop" "qdbusviewer.desktop" \
+      "linguist.desktop" "assistant.desktop" "designer.desktop" \
       "avahi-discover.desktop" \
       "bssh.desktop" \
       "bvnc.desktop" \

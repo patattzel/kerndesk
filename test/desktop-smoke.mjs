@@ -29,6 +29,25 @@ try {
     console.log("Browser frame", frame, "guest capture", actual);
     assert.ok(Math.abs(actual[0] - frame.width) < 16 && Math.abs(actual[1] - frame.height) < 16);
   }
+  const session = page.locator("#session-btn");
+  const stream = desktop.contentFrame().locator("body");
+  await stream.waitFor();
+  const previous = await stream.elementHandle();
+  await session.click();
+  await page.locator("#api-btn").click();
+  assert.equal(await page.locator("#token-scope-select").inputValue(), "read");
+  assert.equal(await page.locator("#token-ttl-select").inputValue(), "30");
+  await page.keyboard.press("Escape");
+  await page.locator("#api-modal").waitFor({ state: "hidden" });
+  await session.click();
+  const dialog = page.waitForEvent("dialog", { timeout: 4000 }).then(async d => {
+    assert.equal(d.type(), "confirm");
+    await d.dismiss();
+  });
+  await Promise.all([dialog, page.locator("#stop-btn").click()]);
+  assert.ok(await previous.evaluate(el => el.isConnected), "cancelling stop must preserve the stream");
+  await page.setViewportSize({ width: 375, height: 720 });
+  assert.ok(await page.locator("#topbar").evaluate(bar => bar.scrollWidth <= bar.clientWidth));
 } finally {
   await browser.close();
 }

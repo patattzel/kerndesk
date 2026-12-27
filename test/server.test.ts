@@ -364,7 +364,7 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
     socketsRootDir: join(dir, "sockets"),
     runtimeRootDir: join(dir, "runtime"),
     sessionScript: fakeSession,
-    applyThemeScript: join(dir, "nonexistent-theme.sh"),
+    applyThemeScript: join(dir, "fixture-theme.sh"),
     themesDir,
     skelDirs: [skelDir],
     allowLocal: true,
@@ -408,6 +408,13 @@ process.on("SIGTERM", () => server.close(() => process.exit(0)));
     assert.equal(stB.state, "running");
     assert.equal(stB.username, "omabox001");
     assert.notEqual(stA.socketPath, stB.socketPath);
+
+    // A failed live change must not replace the working preference, even after restart.
+    const applyScript = join(dir, "fixture-theme.sh");
+    writeFileSync(applyScript, '#!/bin/sh\n[ "$1" != broken ] && [ "$XDG_CURRENT_DESKTOP" = labwc ]\n', {mode: 0o755});
+    await assert.rejects(() => client.setTheme(userA, "broken"), /Unable to apply/);
+    assert.equal((await client.status(userA)).theme, "tokyo-night");
+    assert.equal(JSON.parse(readFileSync(join(dir, "users.json"), "utf8")).users[userA].theme, "tokyo-night");
 
     // Theme update persists in users.json
     const themed = await client.setTheme(userA, "catppuccin");

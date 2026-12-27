@@ -11,7 +11,6 @@
   ],
   "modules-right": [
     "cpu",
-    "memory",
     "pulseaudio"
   ],
   "custom/omarchy": {
@@ -20,22 +19,18 @@
     "on-click": "fuzzel"
   },
   "clock": {
-    "format": "{:%a %d %b  ·  %H:%M}",
+    "format": "{:%a %d %b  %H:%M}",
     "tooltip-format": "{:%Y-%m-%d %H:%M:%S}"
   },
   "cpu": {
     "format": "CPU {usage}%",
     "interval": 3,
-    "on-click": "foot -e btop"
-  },
-  "memory": {
-    "format": "RAM {percentage}%",
-    "interval": 5,
-    "on-click": "foot -e btop"
+    "on-click": "foot -e btop",
+    "tooltip-format": "Open system monitor"
   },
   "pulseaudio": {
-    "format": "VOL {volume}%",
-    "format-muted": "MUTED",
+    "format": "{volume}%",
+    "format-muted": "Muted",
     "on-click": "pactl set-sink-mute @DEFAULT_SINK@ toggle"
   }
 }

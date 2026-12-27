@@ -162,6 +162,42 @@ if [ "${CURRENT_SKEL_VER}" -lt "${KERNDESK_SKEL_VERSION}" ] 2>/dev/null && [ -d 
   printf '%s\n' "${KERNDESK_SKEL_VERSION}" > "${SKEL_VER_FILE}"
 fi
 
+# Only replace pristine v0.3.0 defaults. Keep edited files, deletions and custom themes.
+if [ "$(cat "${SKEL_VER_FILE}" 2>/dev/null || true)" = 3 ]; then
+  update_default() {
+    local path="${HOME}/.config/$1" tmp
+    if [ -f "$path" ] && [ ! -L "$path" ] && [ "$(sha256sum < "$path" | cut -d' ' -f1)" = "$2" ]; then
+      tmp=$(mktemp "$path.XXXXXX")
+      cp "/usr/share/kerndesk/skel/.config/$1" "$tmp"
+      mv -f "$tmp" "$path"
+    fi
+  }
+  update_default waybar/dock.jsonc 2ec358514b651c010bb33358cb02020133026b7b6838daea2c098c0c8d31240d
+  update_default waybar/dock.css c70609384cfc02d757f926a7be4027db2eb2df643545287d28ef5c31cf0baad9
+  update_default labwc/menu.xml d314f80d87b53790e75e28dc3e8c6edb8ac4e358256f0ccbe26c26251a952552
+  update_default labwc/rc.xml 2db727c16feb94664ab44159ed566c3eef7e03eabf64c87329bb91db4a351f06
+  update_default waybar/config.jsonc 07216d757316b95146639c2f8daa3a5ff3d70c2f0f3c7abfcc5642274050f7d3
+  printf '4\n' > "${SKEL_VER_FILE}"
+fi
+
+# Per-user desktop entries take precedence over system NoDisplay entries.
+# Archive only unmodified upstream shortcuts once, leaving custom launchers alone.
+if [ ! -e "${HOME}/.kerndesk-launchers-v1" ]; then
+  archive="${XDG_DATA_HOME}/kerndesk/stock-launchers"
+  mkdir -p "$archive"
+  for name in 'Activity Monitor' Amap Basecamp Bilibili ChatGPT DeepSeek Discord \
+    'Game Vibes' 'Google Contacts' 'Google Maps' 'Google Messages' 'Google Photos' \
+    HEY Herdr Netflix Qwen Spotify Weibo WhatsApp X YouTube Zoom \
+    omarchy-agent omarchy-browser omarchy-launch-editor omarchy-terminal; do
+    entry="${XDG_DATA_HOME}/applications/$name.desktop"
+    if [ -f "$entry" ] && [ ! -L "$entry" ] && \
+      cmp -s "$entry" "/etc/skel/.local/share/applications/$name.desktop"; then
+      mv -n "$entry" "$archive/"
+    fi
+  done
+  touch "${HOME}/.kerndesk-launchers-v1"
+fi
+
 # Apply the user's selected Omarchy 4.6 theme before starting the compositor.
 THEME="${KERNDESK_THEME:-tokyo-night}"
 if [ -x /usr/local/bin/kerndesk-apply-theme.sh ]; then
