@@ -24,6 +24,18 @@ Closing the last connection starts the idle period. The default is 20 minutes. A
 
 A read token exposes four tools. For clicks, commands or writing files, review the [permission table](./api-and-mcp.md#tool-permissions) before issuing an exec token. For HTTP 401, check the server URL, token expiry and Authorization header. For HTTP 403, check the requested operation and scope. Opening `/mcp` in a browser sends GET. An authenticated GET can return 405 because tools use POST.
 
+## Why does Chromium ask to unlock a keyring?
+
+Cloudron sign-in does not unlock the Linux keyring. If you just want a new tab, select **Cancel** or press Escape. The prompt may appear twice. Saved secrets remain locked. Keep the keyring protected. Use your local browser for sensitive or untrusted sites.
+
+## Why does btop close immediately?
+
+On affected releases, running `btop` from Foot can show `Operation not permitted`. Upgrade to 0.3.3. Its system monitor runs with normal user permissions. Some system metrics may be unavailable inside the container. There is no need to grant the container more privileges.
+
+## Why does LazyVim show a theme error?
+
+Older profiles can have a broken `theme.lua` link pointing into `/etc/skel`. Version 0.3.3 repairs that exact link when the selected Omarchy theme includes `neovim.lua`. Reopen Neovim to load the theme. Custom links and files remain yours to manage.
+
 ## What should I include in a bug report?
 
 Include the KernDesk version, browser, operating system, current compositor, viewport size and steps to reproduce. For display issues include the current mode from `wlr-randr`. Remove private URLs, usernames, file contents, cookies and tokens before [opening an issue](https://github.com/patattzel/kerndesk/issues).

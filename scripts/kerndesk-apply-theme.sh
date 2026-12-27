@@ -64,6 +64,15 @@ if [ -d "${THEME_DIR}" ]; then
   fi
 fi
 
+# The Arch skeleton carries an absolute Neovim link into /etc/skel. Only
+# repair that exact symlink, as the desktop user. Preserve custom files.
+nvim_theme="${HOME}/.config/nvim/lua/plugins/theme.lua"
+if [ -L "$nvim_theme" ] && \
+  [ "$(readlink "$nvim_theme")" = /etc/skel/.local/state/omarchy/current/theme/neovim.lua ] && \
+  [ -f "${HOME}/.config/omarchy/current/theme/neovim.lua" ]; then
+  ln -sfn ../../../omarchy/current/theme/neovim.lua "$nvim_theme"
+fi
+
 # Persist resolved theme variables for labwc autostart & live reloads.
 cat > "${HOME}/.config/kerndesk-theme.env" <<EOF
 KERNDESK_THEME_NAME="${THEME}"

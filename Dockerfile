@@ -192,6 +192,14 @@ test -x /opt/kerndesk-selkies/bin/selkies
 rm /tmp/server.tgz /tmp/client.tgz
 EOF
 
+# Arch ships btop with file capabilities that are outside Cloudron's bounding
+# set. Strip them in the image so ordinary desktop users can run the monitor.
+RUN set -euo pipefail; \
+    caps=$(getcap /usr/bin/btop); \
+    if [ -n "$caps" ]; then setcap -r /usr/bin/btop; fi; \
+    test -z "$(getcap /usr/bin/btop)"; \
+    setpriv --reuid=2000 --regid=2000 --clear-groups --no-new-privs /usr/bin/btop --version
+
 WORKDIR /app/code
 COPY --from=builder /app/code/package.json ./
 COPY --from=builder /app/code/node_modules ./node_modules

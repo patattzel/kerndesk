@@ -28,3 +28,7 @@ Click inside the streamed desktop before typing. In Studio, **Super** is the Lin
 | Move window and follow it | Super+Shift+1 through Super+Shift+4 |
 
 The **Fullscreen** button in the browser toolbar expands the entire stream. If the browser still captures a shortcut, use the dock, the desktop menu or window controls. These bindings apply to the supplied labwc configuration. Custom key maps and Hyprland can differ.
+
+## Close a window with the mouse
+
+On macOS, Ctrl+Option+Q may be intercepted in a browser tab. Save your work first, then click the close button on the window or middle-click its running icon on the right side of the dock. The four fixed launcher icons on the left open new windows.

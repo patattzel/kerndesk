@@ -2,6 +2,12 @@
 
 All notable changes to KernDesk will be documented in this file.
 
+## [0.3.3] - 2026-12-27
+
+- Run btop as the ordinary desktop user. Remove the Arch package's extra file capabilities during the image build so the kernel allows it to start on Cloudron.
+- Repair the stock Neovim theme link that pointed into the image skeleton. Leave user files and custom links untouched.
+- Add checks for the system monitor and editor theme in a real desktop session. Document the Chromium keyring prompt and mouse controls.
+
 ## [0.3.2] - 2026-12-27
 
 - Keep applications launched from the dock open during Studio theme changes. Reload Waybar colours without restarting the panel. Upgrade only unmodified configuration files.

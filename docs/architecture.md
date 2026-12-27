@@ -1,4 +1,4 @@
-# KernDesk Architecture (`v0.3.2`)
+# KernDesk Architecture (`v0.3.3`)
 
 KernDesk runs native x86_64 Arch Linux + Omarchy 4.6 desktops inside a Cloudron `--read-only` container with strict privilege separation and per-user Linux kernel DAC isolation.
 

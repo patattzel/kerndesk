@@ -1,4 +1,4 @@
-import { readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { symlinkSync, readlinkSync, unlinkSync, readFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -105,6 +105,36 @@ test("a v4 profile upgrades stock Waybar files for CSS-only theme changes", () =
       assert.equal(JSON.parse(readFileSync(join(folder, name), "utf8")).reload_style_on_change, true);
     }
     assert.doesNotMatch(readFileSync("scripts/kerndesk-apply-theme.sh", "utf8"), /^\s*pkill.*waybar/m);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Neovim follows the user's theme and retains custom configuration", () => {
+  const home = mkdtempSync(join(tmpdir(), "kerndesk-nvim-"));
+  try {
+    const plugin = join(home, ".config/nvim/lua/plugins/theme.lua");
+    const theme = join(home, ".config/omarchy/current/theme/neovim.lua");
+    mkdirSync(dirname(plugin), { recursive: true });
+    mkdirSync(dirname(theme), { recursive: true });
+    const source = readFileSync("scripts/kerndesk-apply-theme.sh", "utf8");
+    const script = source.slice(source.indexOf("# The Arch skeleton"), source.indexOf("# Persist resolved"));
+    const apply = () => execFileSync("bash", ["-euc", script], { env: { ...process.env, HOME: home } });
+    const stock = "/etc/skel/.local/state/omarchy/current/theme/neovim.lua";
+    symlinkSync(stock, plugin);
+    apply();
+    assert.equal(readlinkSync(plugin), stock);
+    writeFileSync(theme, "return {}");
+    apply();
+    assert.equal(readFileSync(plugin, "utf8"), "return {}");
+    unlinkSync(plugin);
+    symlinkSync("my-theme.lua", plugin);
+    apply();
+    assert.equal(readlinkSync(plugin), "my-theme.lua");
+    unlinkSync(plugin);
+    writeFileSync(plugin, "custom");
+    apply();
+    assert.equal(readFileSync(plugin, "utf8"), "custom");
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

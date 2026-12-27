@@ -38,6 +38,13 @@ try {
   };
   const frame = await desktop.boundingBox();
   assert.ok(frame);
+  const monitor = await post("exec", { argv: ["/usr/bin/btop", "--version"] });
+  assert.equal(monitor.code, 0, "btop must run as an unprivileged desktop user");
+  const nvim = await post("exec", {
+    argv: ["sh", "-c", 'p="$HOME/.config/nvim/lua/plugins/theme.lua"; test ! -L "$p" || test -r "$p"']
+  });
+  assert.equal(nvim.code, 0, "the stock Neovim theme must resolve inside the desktop");
+  console.log("Checked unprivileged btop and Neovim theme link");
   const terminal = async () => (await post("exec", { argv: ["pgrep", "-x", "foot"] })).stdout.trim();
   assert.equal(await terminal(), "");
   await post("actions", {
