@@ -540,6 +540,54 @@
       "creationDate": "Sun, 27 Dec 2026 12:49:29 GMT",
       "ts": "Sun, 27 Dec 2026 12:49:29 GMT",
       "publishState": "published"
+    },
+    "0.3.3": {
+      "manifest": {
+        "id": "org.kerndesk.cloudronapp",
+        "title": "KernDesk",
+        "author": "KernDesk Contributors",
+        "tagline": "Native 60 FPS Omarchy 4.6 Linux desktops on Cloudron with OIDC SSO and automatic backups",
+        "description": "KernDesk runs native x86_64 Arch Linux & Omarchy 4.6 desktops on Cloudron, streamed at up to 60 FPS via Selkies WebCodecs over HTTPS WebSockets. Each Cloudron OIDC user gets an isolated Linux UID, private home directory under Cloudron storage (backed up natively), live Omarchy 4.6 themes, Folio, Foot, Chromium, Neovim, and selectable Studio (labwc) or Hyprland compositors.",
+        "changelog": "- Run btop as the ordinary desktop user. Remove the Arch package's extra file capabilities during the image build so the kernel allows it to start on Cloudron.\n- Repair the stock Neovim theme link that pointed into the image skeleton. Leave user files and custom links untouched.\n- Add checks for the system monitor and editor theme in a real desktop session. Document the Chromium keyring prompt and mouse controls.",
+        "version": "0.3.3",
+        "healthCheckPath": "/health",
+        "httpPort": 3000,
+        "manifestVersion": 2,
+        "memoryLimit": 4294967296,
+        "minBoxVersion": "10.0.0",
+        "iconUrl": "https://raw.githubusercontent.com/patattzel/kerndesk/348fe574cb3920746ecd24454c61629b11a4f6e5/logo.png",
+        "mediaLinks": [
+          "https://raw.githubusercontent.com/patattzel/kerndesk/348fe574cb3920746ecd24454c61629b11a4f6e5/logo.png"
+        ],
+        "addons": {
+          "localstorage": {},
+          "oidc": {
+            "loginRedirectUri": "/auth/callback",
+            "logoutRedirectUri": "/"
+          }
+        },
+        "tags": [
+          "linux",
+          "desktop",
+          "omarchy",
+          "arch",
+          "hyprland",
+          "selkies",
+          "wayland"
+        ],
+        "website": "https://github.com/patattzel/kerndesk",
+        "documentationUrl": "https://patattzel.github.io/kerndesk/",
+        "forumUrl": "https://github.com/patattzel/kerndesk/issues",
+        "packageUrl": "https://github.com/patattzel/kerndesk/tree/348fe574cb3920746ecd24454c61629b11a4f6e5",
+        "packagerName": "patattzel",
+        "packagerUrl": "https://github.com/patattzel",
+        "contactEmail": "patattzel@users.noreply.github.com",
+        "postInstallMessage": "KernDesk is ready with native x86_64 **Omarchy 4.6** and **Selkies 60 FPS WebCodecs**.\n\n1. Sign in with your Cloudron account to launch your private, isolated Omarchy 4.6 desktop.\n2. Each user's files, dotfiles, and themes live in `/app/data/users/` and are backed up natively by Cloudron.\n3. Open **Session** to change themes, manage API access, switch desktops or stop the session. **Auto** starts Studio. Hyprland is experimental. Save your work before switching.\n4. Optional defaults (`KERNDESK_COMPOSITOR`, `KERNDESK_DEFAULT_THEME`, `KERNDESK_IDLE_TIMEOUT_MINUTES`, `KERNDESK_FRAMERATE`, `KERNDESK_VIDEO_CRF`) can be edited in `/app/data/config.env` via the Cloudron File Manager and applied on app restart.",
+        "dockerImage": "ghcr.io/patattzel/kerndesk@sha256:fb2e456ef2c9273f40e2237595afa8914ad2630658aba094c7456654466b7e4e"
+      },
+      "creationDate": "Sun, 27 Dec 2026 13:06:24 GMT",
+      "ts": "Sun, 27 Dec 2026 13:06:24 GMT",
+      "publishState": "published"
     }
   }
 }
