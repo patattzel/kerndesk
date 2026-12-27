@@ -18,7 +18,7 @@ WORKDIR /app/code
 COPY package.json package-lock.json ./
 RUN npm ci
 
-COPY tsconfig.json tsconfig.server.json vite.config.ts index.html logo.png ./
+COPY tsconfig.json tsconfig.server.json vite.config.ts omarchy.html index.html logo.png ./
 COPY src ./src
 COPY scripts/cloudron-versions.mjs ./scripts/cloudron-versions.mjs
 
@@ -314,6 +314,8 @@ RUN chmod 0755 \
   && pacman -Q omarchy | awk '{print $2}' | sed 's/-[^-]*$//' > /usr/share/kerndesk/omarchy-version \
   && echo "Recorded Omarchy package version: $(cat /usr/share/kerndesk/omarchy-version)" \
   && chown -R root:root /app/code /usr/share/kerndesk /usr/local/share/applications
+
+COPY --from=omarchy-image /omarchy-4.6.3.erofs /usr/share/kerndesk/omarchy-4.6.3.erofs
 
 # Override LinuxServer's s6-overlay entrypoint so Cloudron runs our privilege-separated
 # spawner daemon + unprivileged cloudron OIDC gateway cleanly on a --read-only rootfs.

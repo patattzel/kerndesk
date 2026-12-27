@@ -2,6 +2,8 @@
 
 KernDesk builds on and packages open-source software from the following projects:
 
+- **unkernel** — [upstream sources](https://github.com/pithings/unkernel/tree/8c60aa6), GPL-2.0-or-later kernel and MIT SDK. See [bundled notices](docs/unkernel-third-party.md).
+- **Kernbox** — Wisp relay adapted from [Kernbox](https://github.com/patattzel/kernbox/tree/5f04c14), MIT, copyright 2026 Kernbox Contributors.
 - **Selkies, pixelflux & pcmflux** — Mozilla Public License 2.0 (MPL-2.0)  
   <https://github.com/selkies-project/selkies>
 - **LinuxServer.io `baseimage-selkies` (Arch Linux)** — GPL-3.0 / Apache-2.0 / MIT  

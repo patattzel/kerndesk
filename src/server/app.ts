@@ -1,3 +1,6 @@
+import { ManagedDisks } from "./managed-disks.js";
+import { desktopRoutes } from "./desktop-routes.js";
+import { SafeWispServer } from "./safe-wisp.js";
 import { fileURLToPath } from "node:url";
 import { isAction, isAppId } from "./catalog-data.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -46,6 +49,7 @@ export interface AppOptions {
   webDistDir?: string;
   selkiesWebDir?: string;
   dataDir?: string;
+  guestImage?: string;
   tokens?: ApiTokenStore;
   idleCheckIntervalMs?: number;
 }
@@ -136,6 +140,17 @@ export function createApp(options: AppOptions = {}): CreatedApp {
   });
 
   app.use(auth.router);
+
+  const disks = new ManagedDisks({
+    root: resolve(dataDir, "browser"),
+    image: resolve(options.guestImage ?? process.env.KERNDESK_GUEST_IMAGE ?? "/usr/share/kerndesk/omarchy-4.6.3.erofs"),
+  });
+  const wisp = new SafeWispServer();
+  async function interactiveSession(req: IncomingMessage) {
+    const ctx = await auth.authenticate(req);
+    return ctx?.authKind === "session" ? ctx.session : null;
+  }
+  app.use("/api/vm", desktopRoutes(disks, interactiveSession, expectedOrigin ?? undefined, auth.refreshSession));
 
   app.get("/api/runtime", (_req, res) => {
     res.set("Cache-Control", "no-store").json({
@@ -913,6 +928,9 @@ export function createApp(options: AppOptions = {}): CreatedApp {
         index: "index.html",
         maxAge: "1h",
         setHeaders(res, filePath) {
+          if (filePath.endsWith("omarchy.html") || /\.m?js$/.test(filePath)) {
+            res.setHeader("Cross-Origin-Embedder-Policy", "require-corp");
+          }
           if (filePath.endsWith(".html")) {
             res.setHeader("Cache-Control", "no-store");
           }
@@ -921,7 +939,7 @@ export function createApp(options: AppOptions = {}): CreatedApp {
     );
   }
 
-  const handleUpgrade = createDesktopUpgradeHandler({
+  const nativeUpgrade = createDesktopUpgradeHandler({
     authenticate: auth.authenticate,
     readSession: auth.readSession,
     backend,
@@ -944,10 +962,23 @@ export function createApp(options: AppOptions = {}): CreatedApp {
 
   return {
     app,
-    handleUpgrade,
+    async handleUpgrade(req, socket, head) {
+      if (!req.url?.startsWith("/api/vm/")) return nativeUpgrade(req, socket, head);
+      const url = new URL(req.url, "http://localhost");
+      const token = url.searchParams.get("lease") ?? "";
+      const session = await interactiveSession(req);
+      if (url.pathname !== "/api/vm/wisp" || !isAllowedOrigin(req, expectedOrigin, true) ||
+          !session || !disks.owns(session.storageId, token)) {
+        socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+        return;
+      }
+      wisp.upgrade(req, socket, head, session.storageId, () => disks.owns(session.storageId, token));
+    },
     activity,
     tokens,
     stopReaper: () => {
+      wisp.close();
+      void disks.close();
       if (reaperTimer) {
         clearInterval(reaperTimer);
         reaperTimer = null;

@@ -1,6 +1,6 @@
 {
   "name": "kerndesk",
-  "version": "0.3.4",
+  "version": "0.4.0",
   "description": "Multi-user native Arch Linux + Omarchy 4.6 desktops on Cloudron powered by Selkies 60 FPS WebCodecs",
   "scripts": {
     "test": "node --import tsx --test test/*.test.ts",
@@ -30,6 +30,7 @@
     "express": "5.3.0",
     "jose": "6.2.19",
     "openid-client": "6.9.1",
+    "unkernel": "0.3.0-261211-8c60aa6",
     "ws": "^8.23.1"
   },
   "devDependencies": {

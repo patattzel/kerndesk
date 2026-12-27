@@ -1,6 +1,8 @@
 # KernDesk compatibility
 
-## KernDesk 0.3.4
+## KernDesk 0.4.0
+
+See [browser guest requirements](./guide/browser.md) for Omarchy 4.6.3, ARM64 and unkernel. The following checks refer to the Studio desktop.
 
 The Cloudron image runs native x86_64 Arch Linux with Omarchy 4.6 packages from the rc channel. It requires Omarchy 4.6.3 or newer and pairs the [Selkies 2.3.2 server and dashboard](https://github.com/selkies-project/selkies/releases/tag/2.3.2). Both archives are pinned by SHA-256 in the Dockerfile.
 

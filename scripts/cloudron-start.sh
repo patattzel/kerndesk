@@ -8,6 +8,7 @@ SPAWNER_SOCK="${KERNDESK_SPAWNER_SOCKET:-${RUN_DIR}/spawner.sock}"
 # Create persistent and ephemeral runtime directories with strict DAC boundaries.
 install -d -m 0755 -o root -g root "${DATA_DIR}"
 install -d -m 0711 -o root -g root "${DATA_DIR}/users"
+install -d -m 0700 -o cloudron -g cloudron "${DATA_DIR}/browser"
 install -d -m 0755 -o root -g root "${RUN_DIR}"
 install -d -m 0751 -o root -g cloudron "${RUN_DIR}/sockets"
 install -d -m 0711 -o root -g root "${RUN_DIR}/runtime"

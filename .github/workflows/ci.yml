@@ -51,7 +51,9 @@ jobs:
           load: true
           push: false
           tags: kerndesk:ci
-          cache-from: type=gha,scope=with-omarchy-v2
+          cache-from: |
+            type=gha,scope=with-omarchy-v2
+            type=gha,scope=kerndesk-guest
           cache-to: type=gha,scope=with-omarchy-v2,mode=max
 
       - name: Smoke test read-only Cloudron container and live Selkies session
@@ -114,6 +116,9 @@ jobs:
           echo "Selkies API status: ${selkies_status}"
 
           node test/desktop-smoke.mjs http://127.0.0.1:4190/
+          curl -fsS "http://127.0.0.1:4190/api/vm/status" | jq -e '.available and (.active | not)'
+          curl -fsSI "http://127.0.0.1:4190/omarchy.html" | grep -qi 'Cross-Origin-Embedder-Policy: require-corp'
+          test "$(curl -fsS --range 0-1023 "http://127.0.0.1:4190/api/vm/omarchy.erofs" | wc -c)" -eq 1024
 
           themed=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"theme":"catppuccin"}' http://127.0.0.1:4190/api/desktop/theme)
           echo "Theme switch: ${themed}"

@@ -3,7 +3,7 @@ layout: home
 hero:
   name: KernDesk
   text: Your Linux desktop in a browser.
-  tagline: Sign in with Cloudron, open native Omarchy apps and let an agent work alongside you on the same Wayland desktop.
+  tagline: Run Omarchy with sudo in your browser or share a native Studio desktop with an agent on Cloudron.
   image:
     src: /desktop.jpg
     alt: KernDesk running Omarchy on Cloudron

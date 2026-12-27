@@ -23,6 +23,8 @@ cloudron install --versions-url https://raw.githubusercontent.com/patattzel/kern
 
 ## Check your first session
 
+Choose [Omarchy in the browser](./browser.md) to use sudo, or select **Studio** for the checks below.
+
 Leave **Preferred desktop** on **Auto**. On the desktop, click the terminal icon at the bottom and run the following commands.
 
 ```sh

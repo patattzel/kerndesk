@@ -10,6 +10,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1360, height: 840 } });
   page.on("pageerror", e => console.error(e.message));
   page.on("response", r => { if (r.status() >= 400) console.error(r.status(), new URL(r.url()).pathname); });
+  url.searchParams.set("desktop", "studio");
   await page.goto(url.href);
   const desktop = page.locator("#desktop-frame");
   await desktop.waitFor({ state: "visible", timeout: 15000 });

@@ -640,6 +640,19 @@ async function init() {
   }
 
   const session = sessionRes.data;
+  const vm = await fetchJson<{ available: boolean }>("/api/vm/status").catch(() => null);
+  if (vm?.ok && vm.data.available) {
+    document.getElementById("switch-omarchy")!.hidden = false;
+    const key = "kerndesk.desktop." + session.storageId;
+    const choice = new URLSearchParams(location.search).get("desktop") || localStorage.getItem(key);
+    if (choice === "omarchy") return location.replace("/omarchy.html");
+    if (choice !== "studio") {
+      const dialog = document.getElementById("choose-desktop") as HTMLDialogElement;
+      dialog.showModal();
+      await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
+    }
+    localStorage.setItem(key, "studio");
+  }
   el.topbar.hidden = false;
   el.userName.textContent = session.name;
   el.logoutForm.hidden = !session.sso;

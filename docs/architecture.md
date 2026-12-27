@@ -1,4 +1,10 @@
-# KernDesk Architecture (`v0.3.4`)
+# KernDesk architecture (0.4.0)
+
+## Browser guest
+
+[Omarchy in the browser](./guide/browser.md) boots a WebAssembly Linux kernel with unkernel. The gateway verifies the browser session for every range request, requires same-origin writes, and fences a single disk writer per account. Changes go into a sparse staging file. A completed save replaces the disk with a same-directory rename. The server never mounts guest filesystems. The Wisp upgrade requires a valid session, origin and lease. The gateway resolves names and connects to validated numeric addresses. Agent tokens cannot access this API.
+
+## Studio
 
 KernDesk runs native x86_64 Arch Linux + Omarchy 4.6 desktops inside a Cloudron `--read-only` container with strict privilege separation and per-user Linux kernel DAC isolation.
 

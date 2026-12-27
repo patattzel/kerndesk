@@ -31,7 +31,7 @@ export default defineConfig({
         guide("Recipes and examples", "recipes")
       ] },
       { text: "Use the desktop", items: [
-        guide("Sessions and display", "desktop"), guide("Omarchy apps", "apps"),
+        guide("Omarchy in the browser", "browser"), guide("Studio sessions", "desktop"), guide("Omarchy apps", "apps"),
         guide("Keyboard shortcuts", "shortcuts")
       ] },
       { text: "Connect an agent", items: [

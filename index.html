@@ -7,6 +7,15 @@
     <link rel="icon" type="image/png" href="/logo.png" />
   </head>
   <body>
+    <dialog id="choose-desktop" aria-labelledby="choose-heading">
+      <img src="/logo.png" width="36" height="36" alt="">
+      <h1 id="choose-heading">Choose your desktop</h1>
+      <p>Each desktop keeps its own files and apps. You can switch from the toolbar.</p>
+      <a href="/omarchy.html"><strong>Omarchy in the browser →</strong>
+        <span>Hyprland, sudo and pacman in a personal Arch Linux VM. Save before closing the tab.</span></a>
+      <form method="dialog"><button type="submit"><strong>Studio →</strong>
+        <span>Stream your server desktop. Keep existing files and use the agent API.</span></button></form>
+    </dialog>
     <div id="app" class="app">
       <!-- Slim Collapsible Workspace Bar (shown when signed in) -->
       <header id="topbar" class="topbar" hidden>
@@ -44,6 +53,7 @@
           </label>
           <small id="fallback-note" hidden>Hyprland could not start. Studio is running instead.</small>
           <button id="api-btn" class="btn btn-ghost" type="button">API / MCP</button>
+          <a class="btn btn-primary" href="/omarchy.html" id="switch-omarchy" hidden>Open Omarchy in browser ↗</a>
           <div class="session-actions">
             <button id="restart-btn" class="btn btn-ghost" type="button">Restart</button>
             <button id="stop-btn" class="btn btn-ghost btn-danger" type="button">Stop</button>

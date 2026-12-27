@@ -754,3 +754,32 @@ kbd {
   .topbar-left img { display: none; }
   .topbar-right button { padding-inline: 4px; }
 }
+
+#choose-desktop {
+  width: min(92vw, 450px);
+  padding: 28px;
+  color: var(--fg);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+#choose-desktop::backdrop { background: var(--bg); }
+#choose-desktop h1 { margin: 16px 0 8px; font-size: 26px; letter-spacing: -.03em; }
+#choose-desktop p, #choose-desktop span { display: block; margin: 6px 0; line-height: 1.5; color: #a9b4d6; }
+#choose-desktop :is(button, a) {
+  display: block;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  margin-top: 16px;
+  width: 100%;
+}
+#choose-desktop :is(button, a):hover { border-color: var(--accent); }
+#choose-desktop a strong { color: var(--accent-strong); }
+#choose-desktop span { font-size: 14px; margin-bottom: 0; }

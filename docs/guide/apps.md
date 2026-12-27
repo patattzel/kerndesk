@@ -21,6 +21,8 @@ Open **Apps** in the KernDesk toolbar while your desktop is running. If you hid 
 | [OmaFeed](https://github.com/pch/omafeed) | Add an RSS feed you trust and browse its headlines. |
 | [OmaDesign](https://github.com/michaelmonetized/omadesign) | Start a small canvas and try drawing. Large canvases can be slow with software rendering. |
 
+In Studio 0.4.0, OmaFeed uses a GTK article reader.
+
 ::: warning Reading articles in OmaFeed on 0.3.4
 OmaFeed can fetch feeds and show headlines, then quit when you select an article. This happens on hosts that block the nested namespaces required by WebKit. Use a local feed reader for articles on affected hosts. Keep the browser sandbox and Cloudron security settings enabled.
 :::
@@ -66,7 +68,7 @@ Reopen the launcher. Restored entries survive subsequent sign-ins.
 
 ## Can I install more Omarchy apps?
 
-Yes, a maintainer can add a compatible package to the Cloudron image. The Omarchy button in Studio launches installed apps. The [upstream package installer](https://github.com/omacom/omarchy/blob/v4.6.3/bin/omarchy-pkg-install) runs `sudo pacman`. KernDesk uses a read-only system filesystem and ordinary desktop accounts, so this installer is unavailable inside a running session.
+Yes, a maintainer can add a compatible package to the Cloudron image. The Omarchy button in Studio launches installed apps. The [upstream package installer](https://github.com/omacom/omarchy/blob/v4.6.3/bin/omarchy-pkg-install) runs `sudo pacman`. [Omarchy in the browser](./browser.md) supports sudo and package installation. Studio uses a read-only system filesystem and ordinary desktop accounts, so this installer is unavailable inside a running session.
 
 | What you need | How to add it |
 | --- | --- |

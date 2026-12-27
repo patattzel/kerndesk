@@ -1,6 +1,6 @@
 # What is KernDesk?
 
-KernDesk gives each authorised Cloudron user an Arch Linux desktop in a browser tab. Apps run on the server. The browser displays the Wayland session through Selkies and sends keyboard and pointer input back.
+KernDesk gives each authorised Cloudron user an Arch Linux desktop in a browser tab. Choose [Omarchy in the browser](./browser.md) for a personal Linux VM with sudo. In Studio, apps run on the server. The browser displays the Wayland session through Selkies and sends keyboard and pointer input back.
 
 ![Studio desktop with a Markdown checklist in Omawrite, the KernDesk logo in Omaview and the dock](/desktop.jpg)
 
