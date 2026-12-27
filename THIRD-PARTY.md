@@ -21,3 +21,5 @@ The image includes these Omarchy packages and their original icons. The package 
 - [OmaCharts](https://github.com/jorgemanrubia/omacharts) (`omacharts`) — MIT
 - [OmaFeed](https://github.com/pch/omafeed) (`omafeed`) — MIT
 - [OmaDesign](https://github.com/michaelmonetized/omadesign) (`omadesign-bin`) — MIT and CDDL-1.0. Additional notices and LibRaw sources ship in `/usr/share/omadesign/licenses/`.
+
+The local [OmaFeed v0.3.2](https://github.com/pch/omafeed/tree/v0.3.2) reader patch uses upstream's native text formatter in GTK. Its [MIT licence](scripts/omafeed-LICENSE) also applies to the upstream portions in the patch.
