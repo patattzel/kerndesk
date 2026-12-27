@@ -50,8 +50,8 @@ else
   PA_PID=""
 fi
 
-# Configure Selkies 2.2 in pure headless Wayland mode (pixelflux Smithay compositor -> wayland-1).
-export PIXELFLUX_WAYLAND=true
+# Configure Selkies 2.3.2 in pure headless Wayland mode (pixelflux Smithay compositor -> wayland-1).
+export SELKIES_WAYLAND_SOCKET_INDEX=1
 export SELKIES_WAYLAND=true
 export SELKIES_SUBFOLDER="${SELKIES_SUBFOLDER:-/desktop/}"
 export SELKIES_UNIX_SOCKET="${SELKIES_UNIX_SOCKET:?SELKIES_UNIX_SOCKET must be set}"
@@ -61,16 +61,19 @@ export SELKIES_MODE=websockets
 export SELKIES_ENABLE_DUAL_MODE=false
 export SELKIES_USE_BROWSER_CURSORS=true
 export SELKIES_ENABLE_RESIZE=true
-export SELKIES_MANUAL_WIDTH="${KERNDESK_INITIAL_WIDTH:-1280}"
-export SELKIES_MANUAL_HEIGHT="${KERNDESK_INITIAL_HEIGHT:-800}"
-export PIXELFLUX_WAYLAND_WIDTH="${KERNDESK_INITIAL_WIDTH:-1280}"
-export PIXELFLUX_WAYLAND_HEIGHT="${KERNDESK_INITIAL_HEIGHT:-800}"
+# A nonzero manual width or height locks the stream, even with resize enabled.
+# Use CSS pixels by default on high-density laptops. HiDPI remains selectable.
 export SELKIES_USE_CSS_SCALING=true
+export SELKIES_MAC_OPTION_AS_ALT=true
 export SELKIES_MAC_CMD_AS_CTRL=true
 export SELKIES_ENABLE_CLIPBOARD=true
 export SELKIES_AUDIO_ENABLED=true
 export SELKIES_MICROPHONE_ENABLED=false
-export SELKIES_GAMEPAD_ENABLED=false
+export SELKIES_GAMEPAD_ENABLED="false|locked"
+export SELKIES_ENABLE_SHARING=false
+export SELKIES_UI_SIDEBAR_SHOW_SHARING=false
+export SELKIES_UI_SIDEBAR_SHOW_GAMING_MODE=false
+export SELKIES_UI_SIDEBAR_SHOW_FULLSCREEN=false
 export SELKIES_WEBCAM_ENABLED=false
 export SELKIES_ENCODER="h264enc,vp8enc,vp9enc,jpeg"
 export SELKIES_FRAMERATE="${KERNDESK_FRAMERATE:-60}"
@@ -89,7 +92,7 @@ export FILE_MANAGER_PATH="${HOME}"
 # so ONLY this user and the cloudron gateway can connect to it.
 (
   umask 0007
-  exec /lsiopy/bin/selkies \
+  exec /opt/kerndesk-selkies/bin/selkies \
     --unix-socket="${SELKIES_UNIX_SOCKET}" \
     --enable-basic-auth=false \
     --subfolder="${SELKIES_SUBFOLDER}"
@@ -175,8 +178,6 @@ fi
 
 export XCURSOR_THEME="Adwaita"
 export XCURSOR_SIZE=28
-export GDK_DPI_SCALE=1.15
-export QT_FONT_DPI=112
 export GTK_USE_PORTAL=1
 export XKB_DEFAULT_RULES=evdev
 export XKB_DEFAULT_LAYOUT="${XKB_DEFAULT_LAYOUT:-us}"

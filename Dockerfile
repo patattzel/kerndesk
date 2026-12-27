@@ -117,7 +117,6 @@ RUN set -euo pipefail; \
       OMARCHY_ALLOW_DIRECT_PACMAN=1 pacman -S --noconfirm --needed "${pkg}" || echo "Optional package ${pkg} unavailable in ${OMARCHY_CHANNEL}, skipping"; \
     done; \
     node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 24) { console.error("Node >= 24 required, got", process.versions.node); process.exit(1); } console.log("Node OK:", process.versions.node);'; \
-    /lsiopy/bin/python -c 'import selkies, pixelflux, pcmflux; print("Selkies OK:", getattr(selkies, "__version__", "installed"))'; \
     test -f /usr/share/omarchy/version && echo "Omarchy version: $(cat /usr/share/omarchy/version)"; \
     rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* /tmp/*
 
@@ -169,10 +168,23 @@ RUN set -euo pipefail; \
       passwd -l "${user}" >/dev/null 2>&1 || true; \
     done
 
-# 4. Prepare static Selkies web dashboard at /usr/share/selkies/web (read-only safe)
-RUN set -euo pipefail; \
-    rm -rf /usr/share/selkies/web; \
-    cp -a /usr/share/selkies/selkies-dashboard /usr/share/selkies/web
+# Install the matching upstream Selkies server and browser client. Keep the
+# gateway's authenticated static root separate from the server's Unix socket.
+RUN <<'EOF'
+set -euo pipefail
+base=https://github.com/selkies-project/selkies/releases/download/2.3.2/selkies-2.3.2
+curl -fsSL --retry 4 "$base-x86_64-linux-gnu.tar.gz" -o /tmp/server.tgz
+curl -fsSL --retry 4 "$base.tar.gz" -o /tmp/client.tgz
+echo '781328904f983c90be4971f82d9f4202e6507c5ebc0115eda7a7620a5ef35ae1  /tmp/server.tgz' | sha256sum -c -
+echo '9ebcf307e8d769da53f12b1d70cc820a1c780fe970b2786a57828c2f97dc98ec  /tmp/client.tgz' | sha256sum -c -
+rm -rf /usr/share/selkies/web /usr/share/selkies/selkies-dashboard
+mkdir -p /opt/kerndesk-selkies /usr/share/selkies/web
+tar xzf /tmp/server.tgz -C /opt/kerndesk-selkies --strip-components=1 --no-same-owner
+tar xzf /tmp/client.tgz -C /usr/share/selkies/web --strip-components=3 --no-same-owner selkies-2.3.2/dist/web
+test -s /usr/share/selkies/web/index.html
+test -x /opt/kerndesk-selkies/bin/selkies
+rm /tmp/server.tgz /tmp/client.tgz
+EOF
 
 WORKDIR /app/code
 COPY --from=builder /app/code/package.json ./

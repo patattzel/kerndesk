@@ -94,6 +94,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts
+
       - name: Free runner disk space
         shell: bash
         run: |
@@ -193,6 +198,8 @@ jobs:
           echo "${desktop_html}" | grep -qi 'html'
           selkies_status=$(curl -fsS http://127.0.0.1:4191/desktop/api/status)
           echo "Selkies API status: ${selkies_status}"
+
+          node test/desktop-smoke.mjs http://127.0.0.1:4191/
 
           themed=$(curl -fsS -X POST -H 'Content-Type: application/json' -d '{"theme":"catppuccin"}' http://127.0.0.1:4191/api/desktop/theme)
           echo "Theme switch: ${themed}"
