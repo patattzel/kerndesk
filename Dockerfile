@@ -13,7 +13,7 @@ COPY scripts/cloudron-versions.mjs ./scripts/cloudron-versions.mjs
 RUN mkdir -p public && cp logo.png public/logo.png
 RUN npm run build && npm prune --omit=dev
 
-FROM ghcr.io/linuxserver/baseimage-selkies:arch@sha256:929ce2762f90744529d9847eee8d076d16847a0c43b68193bf69e18278842c17 AS with-omarchy
+FROM ghcr.io/linuxserver/baseimage-selkies:arch@sha256:929ce2762f90744529d9847eee8d076d16847a0c43b68193bf69e18278842c17 AS desktop-base
 
 ARG OMARCHY_CHANNEL=rc
 ENV OMARCHY_CHANNEL=${OMARCHY_CHANNEL} \
@@ -229,6 +229,32 @@ for entry in hype com.jorgemanrubia.Omacharts io.github.pch.Omafeed omadesign; d
 done
 rm -rf /var/cache/pacman/pkg/* /var/lib/pacman/sync/* ./*.pkg.tar.zst catalog.sha256
 EOF
+# Cloudron cannot grant the nested namespaces required for WebKit's sandbox.
+# Keep the sandbox policy intact. Render articles using OmaFeed's own readable
+# text formatter and GTK, and exercise a real fixture article before shipping.
+FROM desktop-base AS feed-builder
+COPY scripts/omafeed-gtk.patch /tmp/reader.patch
+RUN <<'EOF'
+set -euo pipefail
+export OMARCHY_ALLOW_DIRECT_PACMAN=1
+pacman -Sy --needed --noconfirm rust git patch pkgconf xorg-server-xvfb xorg-xauth
+mkdir /tmp/omafeed
+cd /tmp/omafeed
+curl -fsSL --retry 4 https://codeload.github.com/pch/omafeed/tar.gz/refs/tags/v0.3.2 -o src.tgz
+echo '198f9ec94fcb475a0c955943ff3029d9e25d0bc86a897077b868282bd987476d  src.tgz' | sha256sum -c -
+tar -xzf src.tgz --strip-components=1 --no-same-owner
+patch --fuzz=0 -p1 < /tmp/reader.patch
+export CARGO_BUILD_JOBS=3 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_INCREMENTAL=false
+export CARGO_PROFILE_DEV_OPT_LEVEL=1
+cargo build --locked -p omafeed --bin omafeed
+install -Dm755 target/debug/omafeed /out/omafeed
+export GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none
+dbus-run-session -- xvfb-run -a cargo test --locked -p omafeed --features test-support --test desktop_smoke -- --ignored
+rm -rf /tmp/omafeed /var/cache/pacman/pkg/* "$HOME/.cargo"
+EOF
+
+FROM desktop-base AS with-omarchy
+COPY --from=feed-builder /out/omafeed /usr/bin/omafeed
 COPY --chmod=755 scripts/kerndesk-catalog-app.sh /usr/local/bin/kerndesk-catalog-app
 
 WORKDIR /app/code

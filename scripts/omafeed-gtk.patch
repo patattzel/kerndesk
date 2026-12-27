@@ -1,0 +1,305 @@
+--- a/crates/omafeed-app/src/ui/reader.rs
++++ b/crates/omafeed-app/src/ui/reader.rs
+@@ -1,14 +1,13 @@
+-//! Reading pane: a locked-down WebKit view plus article actions.
++//! Reading pane: a native GTK text view plus article actions.
+ use super::{Ui, widgets::icon, widgets::margins};
+ use adw::prelude::*;
+ use gtk::{gio, glib};
+ use omafeed_core::{
+     full_article,
+     model::{Article, ArticleId},
+-    render::{Source, document},
++    content::readable,
+ };
+ use std::{cell::RefCell, collections::HashSet, rc::Rc};
+-use webkit6::prelude::*;
+
+ const FETCH_FULL: &str = "Fetch the full article from its web page (D)";
+
+@@ -22,7 +21,8 @@
+     fetching: RefCell<HashSet<ArticleId>>,
+     open: gtk::Button,
+     copy: gtk::Button,
+-    pub web: webkit6::WebView,
++    pub body: gtk::Label,
++    pub scroll: gtk::ScrolledWindow,
+     stack: gtk::Stack,
+ }
+
+@@ -45,7 +45,20 @@
+             toolbar.append(b);
+         }
+         root.append(&toolbar);
+-        let web = web_view();
++        // The Cloudron container cannot start a nested WebKit sandbox.
++        let body = gtk::Label::builder()
++            .selectable(true)
++            .wrap(true)
++            .wrap_mode(gtk::pango::WrapMode::WordChar)
++            .xalign(0.0)
++            .yalign(0.0)
++            .hexpand(true)
++            .build();
++        margins(&body, 22);
++        let scroll = gtk::ScrolledWindow::builder()
++            .hscrollbar_policy(gtk::PolicyType::Never)
++            .child(&body)
++            .build();
+         let stack = gtk::Stack::new();
+         stack.set_vexpand(true);
+         let empty = adw::StatusPage::builder()
+@@ -56,7 +69,7 @@
+             )
+             .build();
+         stack.add_named(&empty, Some("empty"));
+-        stack.add_named(&web, Some("article"));
++        stack.add_named(&scroll, Some("article"));
+         root.append(&stack);
+         Self {
+             root,
+@@ -67,62 +80,11 @@
+             fetching: RefCell::default(),
+             open,
+             copy,
+-            web,
++            body,
++            scroll,
+             stack,
+         }
+     }
+-}
+-
+-fn web_view() -> webkit6::WebView {
+-    let web = webkit6::WebView::new();
+-    web.set_hexpand(true);
+-    web.set_vexpand(true);
+-    if let Some(s) = WebViewExt::settings(&web) {
+-        // JavaScript stays enabled only so the app can call `evaluate_javascript`
+-        // (Space scrolling). Page scripts cannot run: markup JavaScript is off, the
+-        // document CSP is `default-src 'none'`, and ammonia strips scripts.
+-        s.set_enable_javascript(true);
+-        s.set_enable_javascript_markup(false);
+-        s.set_enable_html5_database(false);
+-        s.set_enable_html5_local_storage(false);
+-        s.set_media_playback_requires_user_gesture(true);
+-        s.set_enable_page_cache(false);
+-    }
+-    web.connect_decide_policy(|_, decision, kind| {
+-        if !matches!(
+-            kind,
+-            webkit6::PolicyDecisionType::NavigationAction
+-                | webkit6::PolicyDecisionType::NewWindowAction
+-        ) {
+-            return false;
+-        }
+-        let Some(mut action) = decision
+-            .downcast_ref::<webkit6::NavigationPolicyDecision>()
+-            .and_then(webkit6::NavigationPolicyDecision::navigation_action)
+-        else {
+-            return false;
+-        };
+-        let uri = action
+-            .request()
+-            .and_then(|r| r.uri())
+-            .map(|u| u.to_string());
+-        // Clicked links open in the browser; nothing else may navigate the reader.
+-        if action.navigation_type() == webkit6::NavigationType::LinkClicked {
+-            if let Some(uri) = &uri {
+-                open_uri(uri);
+-            }
+-            decision.ignore();
+-            return true;
+-        }
+-        if kind == webkit6::PolicyDecisionType::NewWindowAction
+-            || uri.is_some_and(|u| u != "about:blank")
+-        {
+-            decision.ignore();
+-            return true;
+-        }
+-        false
+-    });
+-    web
+ }
+
+ /// Whether [`open_uri`] opens `uri`: web and mail links only.
+@@ -174,13 +136,16 @@
+             self,
+             move |_| u.show_reader(false)
+         ));
+-        r.web.connect_load_changed(clone!(
+-            #[weak(rename_to = u)]
+-            self,
+-            move |_, event| {
+-                if event == webkit6::LoadEvent::Finished {
+-                    u.mark_opened();
+-                }
++        r.body.connect_notify_local(Some("label"), clone!(
++            #[weak(rename_to = u)]
++            self,
++            move |_, _| {
++                let weak = Rc::downgrade(&u);
++                glib::idle_add_local_once(move || {
++                    if let Some(u) = weak.upgrade() {
++                        u.mark_opened();
++                    }
++                });
+             }
+         ));
+     }
+@@ -191,38 +156,24 @@
+             self.reader.stack.set_visible_child_name("empty");
+             return;
+         };
+-        let site = self
+-            .library
+-            .borrow()
+-            .feed(a.feed_id)
+-            .map(|f| f.website().to_owned())
+-            .unwrap_or_default();
+-        // Favicons are small normalized PNGs, so reading one per render is cheap.
+-        let icon = (!site.is_empty())
+-            .then(|| {
+-                std::fs::read(omafeed_core::ingest::icons::path(&self.paths.cache, &site)).ok()
+-            })
+-            .flatten();
+-        let source = Source {
+-            url: &site,
+-            icon: icon.as_deref(),
+-        };
+-        let s = self.settings.borrow();
+-        let html = document(
+-            a,
+-            &source,
+-            &self.palette.borrow(),
+-            s.font_size,
+-            s.remote_images,
++        let size = self.settings.borrow().font_size * gtk::pango::SCALE as u32;
++        let text = readable(&a.html);
++        let text = if text.trim().is_empty() { &a.preview } else { &text };
++        // All feed-supplied text is escaped before it reaches Pango.
++        let markup = format!(
++            "<span size=\"{}\"><b>{}</b></span>\n\n<small>{}</small>\n\n<span size=\"{}\">{}</span>",
++            size * 5 / 4, glib::markup_escape_text(&a.title),
++            glib::markup_escape_text(&a.feed_title), size, glib::markup_escape_text(text)
+         );
+-        drop(s);
+         self.reader.open.set_sensitive(!a.url.is_empty());
+         self.reader.copy.set_sensitive(!a.url.is_empty());
+         self.update_buttons(a);
+         // Loading signals may change the view, so nothing of it stays borrowed here.
+         drop(view);
+         self.reader.stack.set_visible_child_name("article");
+-        self.reader.web.load_html(&html, Some("about:blank"));
++        self.reader.body.set_label("");
++        self.reader.body.set_markup(&markup);
++        self.reader.scroll.vadjustment().set_value(0.0);
+     }
+
+     pub(super) fn update_buttons(&self, a: &Article) {
+--- a/crates/omafeed-app/src/ui/keys.rs
++++ b/crates/omafeed-app/src/ui/keys.rs
+@@ -4,15 +4,6 @@
+ use gtk::{gdk, gio, glib, prelude::*};
+ use omafeed_core::ingest::Which;
+ use std::rc::Rc;
+-use webkit6::prelude::*;
+-
+-/// Scroll one screen; evaluates to `true` when already at the bottom.
+-const SCROLL_DOWN: &str = "(() => {
+-    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4) return true;
+-    window.scrollBy(0, window.innerHeight * 0.85);
+-    return false;
+-})()";
+-const SCROLL_UP: &str = "window.scrollBy(0, -window.innerHeight * 0.85); false";
+
+ impl Ui {
+     fn action(self: &Rc<Self>, name: &str, callback: impl Fn(Rc<Self>) + 'static) {
+@@ -108,20 +99,13 @@
+
+     /// Scroll the reader by a screen; at the bottom, move to the next unread article.
+     fn scroll_page(self: &Rc<Self>, backwards: bool) {
+-        let script = if backwards { SCROLL_UP } else { SCROLL_DOWN };
+-        let weak = Rc::downgrade(self);
+-        self.reader.web.evaluate_javascript(
+-            script,
+-            Some("omafeed"),
+-            None,
+-            None::<&gio::Cancellable>,
+-            move |result| {
+-                if result.is_ok_and(|v| v.to_boolean())
+-                    && let Some(u) = weak.upgrade()
+-                {
+-                    u.navigate(1, true);
+-                }
+-            },
+-        );
++        let adj = self.reader.scroll.vadjustment();
++        let page = adj.page_size();
++        if !backwards && adj.value() + page >= adj.upper() - 4.0 {
++            self.navigate(1, true);
++        } else {
++            let delta = if backwards { -0.85 } else { 0.85 };
++            adj.set_value(adj.value() + delta * page);
++        }
+     }
+ }
+--- a/crates/omafeed-app/src/dialogs/mod.rs
++++ b/crates/omafeed-app/src/dialogs/mod.rs
+@@ -358,12 +358,6 @@
+         let font = gtk::SpinButton::with_range((*sizes.start()).into(), (*sizes.end()).into(), 1.0);
+         font.set_value(current.font_size.into());
+         form.setting("Text size", None, &font);
+-        let images = gtk::Switch::builder().active(current.remote_images).build();
+-        form.setting(
+-            "Load remote images",
+-            Some("When reading articles online"),
+-            &images,
+-        );
+         let labels = Theme::ALL.map(Theme::label);
+         let selected = Theme::ALL.iter().position(|t| *t == current.theme);
+         let theme = gtk::DropDown::from_strings(&labels);
+@@ -398,7 +392,6 @@
+         s.font_size = font.value_as_int() as u32;
+         s.refresh_minutes = refresh.value_as_int() as u32;
+         s.feed_size_limit_mb = feed_size.value_as_int() as u32;
+-        s.remote_images = images.is_active();
+         s.theme = Theme::ALL
+             .get(theme.selected() as usize)
+             .copied()
+--- a/crates/omafeed-app/src/ui/tests.rs
++++ b/crates/omafeed-app/src/ui/tests.rs
+@@ -2,7 +2,6 @@
+ //! library and local servers. Built only with the `test-support` feature.
+ use super::*;
+ use std::time::{Duration, Instant};
+-use webkit6::prelude::*;
+ #[track_caller]
+ fn pump_until(condition: impl Fn() -> bool) {
+     let deadline = Instant::now() + Duration::from_secs(10);
+@@ -322,20 +321,11 @@
+             .read
+     );
+     u.render();
+-    pump_until(|| !u.reader.web.is_loading());
+-    let done = Rc::new(RefCell::new(None));
+-    let out = done.clone();
+-    u.reader.web.evaluate_javascript(
+-        "document.body.textContent.includes('Readable fixture content')",
+-        Some("omafeed"),
+-        None,
+-        None::<&gio::Cancellable>,
+-        move |r| {
+-            *out.borrow_mut() = Some(r.map(|v| v.to_boolean()));
+-        },
+-    );
+-    pump_until(|| done.borrow().is_some());
+-    assert!(done.borrow_mut().take().unwrap().unwrap());
++    let text = u.reader.body.text();
++    assert!(text.contains("Readable fixture content"));
++    assert!(text.contains("Fixture article"));
++    assert!(!text.contains("<p>"));
++    println!("KernDesk verified native GTK article text, read state and stars");
+     assert!(
+         !runtime
+             .block_on(db.call(move |s| s.article(id)))
